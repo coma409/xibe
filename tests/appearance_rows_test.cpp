@@ -287,7 +287,6 @@ TEST_CASE("settings: every row that opens a pane shows the door arrow") {
 
     CHECK(se::opens_pane(se::Action::OpenRag));
     CHECK(se::opens_pane(se::Action::OpenAppearance));
-    CHECK(se::opens_pane(se::Action::OpenSmart));
     CHECK(se::opens_pane(se::Action::OpenSandbox));
     CHECK(se::opens_pane(se::Action::OpenWebSearch));
     CHECK(se::opens_pane(se::Action::OpenPaste));
@@ -317,22 +316,16 @@ TEST_CASE("settings: a row's description says what it DOES, in every state") {
     // them — a test that built the list once would have passed all along.
     namespace se = xibe::settings;
 
-    for (bool smart_on : {false, true}) {
+    {
         xibe::Model m;
-        m.d.smart.enabled = smart_on;
-
         const auto rows = se::items_for(m, se::Category::General);
-        CHECK(rows.size() >= 5);
-
+        CHECK(rows.size() >= 4);
         for (const auto& r : rows) {
             if (r.primary.empty()) continue;
-            // A state word alone is not a description. (The real rows say
-            // "off · every turn goes to the main model" — state AND effect.)
             CHECK(r.secondary != "off");
             CHECK(r.secondary != "on");
             CHECK(r.secondary != "enabled");
             CHECK(r.secondary != "disabled");
-            // And every General row has to say something at all.
             CHECK(!r.secondary.empty());
         }
     }
@@ -346,9 +339,9 @@ TEST_CASE("settings: a stateful row reports its state, not just its topic") {
     namespace se = xibe::settings;
 
     xibe::Model off;
-    off.d.smart.enabled = false;
+    off.d.persisted.rag.mode = xibe::store::RagMode::Off;
     xibe::Model on;
-    on.d.smart.enabled = true;
+    on.d.persisted.rag.mode = xibe::store::RagMode::On;
 
     const auto a = se::items_for(off, se::Category::General);
     const auto b = se::items_for(on,  se::Category::General);
@@ -360,7 +353,6 @@ TEST_CASE("settings: a stateful row reports its state, not just its topic") {
     };
 
     // Flipping the setting must be VISIBLE on its own row.
-    CHECK(find(a, se::Action::OpenSmart) != find(b, se::Action::OpenSmart));
-    CHECK(!find(a, se::Action::OpenSmart).empty());
+    CHECK(find(a, se::Action::OpenRag) != find(b, se::Action::OpenRag));
+    CHECK(!find(a, se::Action::OpenRag).empty());
 }
-

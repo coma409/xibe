@@ -526,7 +526,10 @@ namespace {
 constexpr std::string_view kSkipDirs[] = {
     "node_modules", "target", "build", "dist", "out", "__pycache__",
     ".mypy_cache", ".pytest_cache", ".cache", ".next", ".gradle", ".tox",
-    "_deps", "CMakeFiles",
+    "_deps", "CMakeFiles", ".venv", "venv", ".virtualenv", "__pypackages__",
+    ".ruff_cache", ".hypothesis", "htmlcov", "coverage", ".nyc_output",
+    ".yarn", ".pnpm-store", ".turbo", ".svelte-kit", ".nuxt", ".angular",
+    ".parcel-cache", "DerivedData", "Pods", "bower_components",
 };
 
 // Build trees come under many names (build-rel, build-tsan, cmake-build-debug,
@@ -537,7 +540,8 @@ constexpr std::string_view kSkipDirs[] = {
 [[nodiscard]] bool skip_name(std::string_view name) {
     if (std::ranges::find(kSkipDirs, name) != std::ranges::end(kSkipDirs)) return true;
     return name.starts_with("build") || name.starts_with("cmake-build")
-        || name.ends_with("build");
+        || name.starts_with(".venv") || name.ends_with("build")
+        || name.ends_with(".egg-info");
 }
 
 // Inside a .git directory, only these subtrees are worth watching.

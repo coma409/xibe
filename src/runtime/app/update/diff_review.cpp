@@ -23,6 +23,17 @@ namespace pick = xibe::ui::pick;
 using maya::overload;
 
 Cmd diff_review_update(Model& m, msg::DiffReviewMsg dm) {
+    // Materialize deferred diff hunks before any action reads them. Repeated
+    // edits to one path defer diff::compute out of the ToolExecOutput reducer
+    // (see queue_one in update/tool.cpp) and land here on first review use.
+    for (auto& fc : m.d.pending_changes) {
+        if (!fc.hunks_pending) continue;
+        auto computed = diff::compute(fc.path, fc.original_contents, fc.new_contents);
+        fc.added = computed.added;
+        fc.removed = computed.removed;
+        fc.hunks = std::move(computed.hunks);
+        fc.hunks_pending = false;
+    }
     // Persist one file's REVIEW DECISION to disk. The tool already wrote the
     // file when it ran, so `new_contents` is what's on disk now. Accept = keep;
     // Reject = revert. diff::apply_accepted() reconstructs the file with only

@@ -145,35 +145,6 @@ void models_by_provider(const Facts& f, std::vector<Metric>& out) {
     ranked_rows(f.models.by_provider_hint, out);
 }
 
-// ── Smart Mode ──────────────────────────────────────────────────────────
-
-void smart_hero(const Facts& f, std::vector<Metric>& out) {
-    const double share = f.smart.routed
-        ? static_cast<double>(f.smart.delegated) / static_cast<double>(f.smart.routed)
-        : 0.0;
-    // The denominator is part of the sentence. "62%" of WHAT is the first
-    // question a share invites, and a hero that does not answer it sends
-    // the reader to the table below to reconstruct it.
-    out.push_back(Metric{
-        .label = format(Unit::Ratio, share),
-        .unit  = Unit::Ratio,
-        .value = share,
-        .detail = "of " + std::to_string(f.smart.routed)
-                + " routed turns ran below the Strategic model"});
-}
-
-void smart_by_role(const Facts& f, std::vector<Metric>& out) {
-    ranked_rows(f.smart.by_role, out);
-    if (f.smart.unrouted)
-        kv(out, "Smart Mode off", Unit::Count,
-           static_cast<double>(f.smart.unrouted),
-           "not counted in the share above");
-}
-
-void smart_by_model(const Facts& f, std::vector<Metric>& out) {
-    ranked_rows(f.smart.by_model, out);
-}
-
 // ── Tokens ──────────────────────────────────────────────────────────────
 
 void tokens_totals(const Facts& f, std::vector<Metric>& out) {
@@ -662,12 +633,6 @@ const std::array<Section, 4> session{{
 const std::array<Section, 2> models{{
     {"By model",    Viz::Bars, &models_by_model},
     {"By provider", Viz::Bars, &models_by_provider},
-}};
-
-const std::array<Section, 3> smart{{
-    {"",         Viz::Hero, &smart_hero},
-    {"By role",  Viz::Bars, &smart_by_role},
-    {"By model", Viz::Bars, &smart_by_model},
 }};
 
 const std::array<Section, 2> tokens{{

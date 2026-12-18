@@ -136,7 +136,6 @@ struct XibeApp {
     XIBE_FWD_UPDATE(AgentsMsg)
     XIBE_FWD_UPDATE(LoginMsg)
     XIBE_FWD_UPDATE(DiffReviewMsg)
-    XIBE_FWD_UPDATE(SmartModeMsg)
     XIBE_FWD_UPDATE(WebSearchMsg)
     XIBE_FWD_UPDATE(PasteSettingsMsg)
     XIBE_FWD_UPDATE(SkillsSettingsMsg)

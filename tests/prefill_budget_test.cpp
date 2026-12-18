@@ -68,21 +68,14 @@ TEST_CASE("prefill budget: text bytes equal compose() for every preset") {
               == pf::compose({small.identity, small.sections, {}, true, pf::assumed_reach(small)}, world()).size(),
           "compact formatting without tools matches");
 
-    // smart-mode costs nothing unless Smart Mode orchestrates; then it is the
-    // standard block, and switching `task` off removes it again.
+    // Smart Mode is removed: measure() must never account for a smart-mode
+    // block, and the tally must equal the plain composed prompt.
     const auto full = pf::default_config();
     const auto idle = pf::tally(b, full).text_bytes;
     const auto busy = pf::measure(world(), natives(), {}, true);
-    check(busy.smart_mode_bytes == pf::smart_mode_block().size(),
-          "the block is measured");
-    check(pf::tally(busy, full).text_bytes == idle + busy.smart_mode_bytes,
-          "orchestrating adds the block");
-    auto no_task = full;
-    no_task.tools.set_tool("task", false);
-    check(pf::tally(busy, no_task).text_bytes
-              == pf::compose({full.identity, full.sections, {}, false, pf::assumed_reach(no_task)}, world()).size()
-                     - pf::tally(busy, no_task).yours_bytes,
-          "no `task`, no block, and the blocks naming it are shorter");
+    check(busy.smart_mode_bytes == 0, "no smart-mode block is measured");
+    check(pf::tally(busy, full).text_bytes == idle,
+          "orchestrating adds no smart-mode text");
 
     // The retrieval notice is appended after compose(), so the tally adds
     // exactly its bytes, and only for a thread whose requests carry it.

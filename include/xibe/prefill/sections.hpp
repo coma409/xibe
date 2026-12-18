@@ -55,7 +55,7 @@ namespace xibe::prefill {
         case Section::ClaudeMd:
         case Section::LearnedMemory:
         case Section::Skills:
-        case Section::SmartMode:          return std::nullopt;
+            return std::nullopt;
     }
     std::terminate();
 }

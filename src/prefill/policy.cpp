@@ -110,9 +110,17 @@ std::string local_system_prompt(Io io, const prefill::Reach& reach) {
 // marks must parse: checked when this file compiles.
 static_assert(mentions::fault(blocks::kSubagentBudget).empty());
 
+bool full_prompt_requested() noexcept {
+    for (const char* name : {"XIBE_FULL_PROMPT", "AGENTTY_FULL_PROMPT"}) {
+        const char* e = std::getenv(name);
+        if (e && *e && !(e[0] == '0' && e[1] == '\0')) return true;
+    }
+    return false;
+}
+
 std::string subagent_prompt(Io io, const provider::Selection& selection, std::string_view role,
                             bool read_only, int max_turns, std::chrono::seconds wall,
-                            const prefill::Reach& reach) {
+                            const prefill::Reach& reach, bool freehand) {
     // A local model gets the same compact prompt (with its "do the work,
     // never refuse a big task" rules) the main turn gives it. The lean hosted
     // prompt left `xibe run` and every subagent on a small local model
@@ -120,15 +128,24 @@ std::string subagent_prompt(Io io, const provider::Selection& selection, std::st
     // XIBE_FULL_PROMPT=1 (legacy: AGENTTY_FULL_PROMPT=1): give this one-shot /
     // subagent run the FULL prompt instead of the lean variant, so it sees the
     // memory-tools protocol, AGENTS.md tiers and skills catalog.
-    const bool full_prompt = []() noexcept {
-        for (const char* name : {"XIBE_FULL_PROMPT", "AGENTTY_FULL_PROMPT"}) {
-            const char* e = std::getenv(name);
-            if (e && *e && !(e[0] == '0' && e[1] == '\0')) return true;
-        }
-        return false;
-    }();
-    std::string out = uses_local_prompt(selection) ? local_system_prompt(io, reach)
-                                                   : default_system_prompt(io, /*lean=*/!full_prompt, reach);
+    const bool full_prompt = full_prompt_requested();
+    std::string out;
+    if (full_prompt) {
+        // Explicit override: the full xibe preset (not the lean or Freehand
+        // prompt), even though Freehand is the default profile.
+        const auto c = prefill::apply_profile({}, prefill::Profile::Xibe);
+        out = compose({c.identity, c.sections, {}, false, reach}, gather(io, c.sections));
+    } else if (freehand) {
+        // Headless Freehand: short identity + user guidance, no sections and
+        // no editable-context paragraph. The caller restricts the tool pool
+        // to run_python so prompt and wire agree.
+        Inputs in = gather(io, {});
+        in.context_editable = false;
+        out = compose({prefill::Identity::Freehand, {}, {}, false, reach}, in);
+    } else {
+        out = uses_local_prompt(selection) ? local_system_prompt(io, reach)
+                                           : default_system_prompt(io, /*lean=*/true, reach);
+    }
     out += "\n\n<subagent>\n";
     out += role;
     out += "\n\n";

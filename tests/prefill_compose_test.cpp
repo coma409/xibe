@@ -43,9 +43,11 @@ bool has(const std::string& s, std::string_view needle) {
 
 } // namespace
 
-TEST_CASE("default_system_prompt is compose() over the xibe and lean sets") {
-    check(pf::default_system_prompt(io(), false, kAll) == pf::compose(of(pf::Profile::Xibe), world()),
-          "full prompt == xibe preset");
+TEST_CASE("default_system_prompt is compose() over the freehand default and lean xibe") {
+    const auto def = pf::default_config();
+    check(pf::default_system_prompt(io(), false, kAll)
+              == pf::compose({def.identity, def.sections, {}, false, kAll}, world()),
+          "full prompt == default config (freehand)");
     check(pf::default_system_prompt(io(), true, kAll)
               == pf::compose({pf::Identity::Xibe, pf::kLeanSections, {}, false, kAll}, world()),
           "lean prompt == kLeanSections");
@@ -198,37 +200,48 @@ TEST_CASE("TUI prompt says when no tool is available") {
     check(has(compact, note) && compact.find(note) < compact.find("</output-rules>"),
           "compact formatting carries the line");
     check(!has(pf::default_system_prompt(io(), false, kAll), note), "never in the default prompt");
-    // A request that reaches nothing says so too, whatever the config: the
-    // compaction pass, ACP's tool-free retry, a subagent's final report.
-    check(has(pf::system_prompt_for(io(), anthropic, pf::default_config(), {}, pf::Reach{}), note),
+    // A request that reaches nothing says so too, for a profile that carries
+    // the formatting texts (compaction pass, ACP's tool-free retry, ...).
+    const auto xibe = pf::apply_profile({}, pf::Profile::Xibe);
+    check(has(pf::system_prompt_for(io(), anthropic, xibe, {}, pf::Reach{}), note),
           "an empty reach carries the line");
 }
 
-// <smart-mode> is sent only when the row is on, Smart Mode orchestrates and
-// `task` is on the wire; its last sentence follows the turn's complexity.
-TEST_CASE("smart-mode block and when it is sent") {
-    namespace sm = xibe::smart;
-    auto cfg = pf::default_config();
-    check(pf::sends_smart_mode(cfg, true), "xibe + orchestrating sends it");
-    check(!pf::sends_smart_mode(cfg, false), "not without orchestration");
-    cfg.tools.set_tool("task", false);
-    check(!pf::sends_smart_mode(cfg, true), "not without `task`");
-    cfg = pf::default_config();
-    cfg.sections.set(pf::Section::SmartMode, false);
-    check(!pf::sends_smart_mode(cfg, true), "not with the row off");
-    check(!pf::sends_smart_mode(pf::apply_profile({}, pf::Profile::Build), true),
-          "build has no smart-mode row on");
+TEST_CASE("freehand prompt carries editable context only when the host has one") {
+    const auto def = pf::default_config();
+    check(def.identity == pf::Identity::Freehand, "default profile is Freehand");
+    check(def.sections == pf::SectionSet{}, "Freehand carries no sections");
+    pf::Inputs in = world();
+    const auto with_ctx = pf::compose({def.identity, def.sections, {}, false, kAll}, in);
+    check(has(with_ctx, "editable context"), "TUI prompt names the editable context file");
+    check(has(with_ctx, "run_python"), "Freehand identity names its single tool");
+    in.context_editable = false;
+    const auto without_ctx = pf::compose({def.identity, def.sections, {}, false, kAll}, in);
+    check(!has(without_ctx, "editable context"),
+          "headless Freehand drops the editable-context paragraph");
+}
 
-    const auto block = pf::smart_mode_block();
-    check(has(block, "<smart-mode>") && has(block, "</smart-mode>"), "tagged");
-    check(!has(block, "This turn is"), "the system block names no turn's size");
-    check(block == pf::smart_mode_block(), "byte-identical every turn (cache-stable)");
-    check(has(pf::smart_mode_turn_note(sm::Complexity::Trivial), "This turn is trivial")
-              && has(pf::smart_mode_turn_note(sm::Complexity::Complex), "This turn is complex"),
-          "the per-turn note follows complexity");
-    check(pf::smart_mode_turn_note(sm::Complexity::Standard).empty(),
-          "Standard adds nothing: the block's default covers it");
-    check(pf::is_emitted_tag("turn-size"), "user text cannot close a <turn-size> note");
+TEST_CASE("subagent Freehand prompt vs XIBE_FULL_PROMPT=1") {
+    namespace pr = xibe::provider;
+    const auto sel = pr::parse_selection("anthropic");
+    const auto reach = kAll;
+    const char* old = std::getenv("XIBE_FULL_PROMPT");
+    std::string saved = old ? old : std::string{};
+    ::unsetenv("XIBE_FULL_PROMPT");
+    const auto short_p = pf::subagent_prompt(io(), sel, "do the task", false, 10,
+                                             std::chrono::seconds{600}, reach, true);
+    check(has(short_p, "<subagent>") && has(short_p, "run_python"), "freehand subagent prompt");
+    check(!has(short_p, "editable context"), "headless Freehand has no editable context");
+    ::setenv("XIBE_FULL_PROMPT", "1", 1);
+    check(pf::full_prompt_requested(), "XIBE_FULL_PROMPT is honoured");
+    const auto full_p = pf::subagent_prompt(io(), sel, "do the task", false, 10,
+                                            std::chrono::seconds{600}, reach, true);
+    check(has(full_p, "Act, don't ask"), "full xibe identity");
+    check(has(full_p, "<tool-batching>") || has(full_p, "<conversation-memory>"),
+          "full xibe sections are present");
+    check(full_p.size() > short_p.size(), "full prompt is larger than Freehand short");
+    if (old) ::setenv("XIBE_FULL_PROMPT", saved.c_str(), 1);
+    else ::unsetenv("XIBE_FULL_PROMPT");
 }
 
 // The composed prompt names a tool only when it is in Composition::reach
@@ -300,6 +313,9 @@ TEST_CASE("provider overlays name no tool") {
 // read-only types keep the advice they use most (one unguarded `shell`
 // mention used to drop context-economy and batching for them).
 TEST_CASE("the subagent prompt follows its tools") {
+    const char* old_full = std::getenv("XIBE_FULL_PROMPT");
+    std::string saved_full = old_full ? old_full : std::string{};
+    ::setenv("XIBE_FULL_PROMPT", "1", 1);   // exercise full tool reach
     const auto reach_of_type = [](std::string_view type) {
         pf::Reach r;
         r.any = true;
@@ -324,6 +340,8 @@ TEST_CASE("the subagent prompt follows its tools") {
     const auto coder = pf::default_system_prompt(io(), true, reach_of_type("coder"));
     check(has(coder, "<file-editing>") && has(coder, "<shell>"), "coder keeps editing and shell advice");
     check(!has(coder, "`task`"), "coder is never told to fan out `task`");
+    if (old_full) ::setenv("XIBE_FULL_PROMPT", saved_full.c_str(), 1);
+    else ::unsetenv("XIBE_FULL_PROMPT");
 }
 
 TEST_CASE("XIBE_PREFILL_PROFILE parsing") {
@@ -395,7 +413,7 @@ TEST_CASE("a pinned prompt keeps the memory it started with") {
             if (l.find(fact) != std::string::npos) return true;
         return false;
     };
-    const auto on = pf::default_config().sections;
+    const auto on = pf::apply_profile({}, pf::Profile::Xibe).sections;
 
     write(a, 10);
     const auto first = pf::gather_pinned(io(), on, "thread-x#0");

@@ -410,9 +410,8 @@ TEST_CASE("composer paste: image paths are checked off the fold") {
     {
         Model m;
         (void)composer_update(m, ComposerPaste{"hello world"});
-        REQUIRE(m.ui.composer.attachments.size() == 1);   // pasted in place
-        CHECK(m.ui.composer.attachments[0].kind
-              == xibe::Attachment::Kind::Paste);
+        CHECK(m.ui.composer.attachments.empty());   // plain text goes in verbatim
+        CHECK(m.ui.composer.text == "hello world");
     }
     {
         Model m;
@@ -421,9 +420,8 @@ TEST_CASE("composer paste: image paths are checked off the fold") {
         CHECK(m.ui.composer.attachments.empty());   // nothing pasted yet
         // Not an image: the text goes in as an ordinary paste.
         (void)composer_update(m, ImagePathSniffed{.text = "/tmp/shot.png"});
-        REQUIRE(m.ui.composer.attachments.size() == 1);
-        CHECK(m.ui.composer.attachments[0].kind
-              == xibe::Attachment::Kind::Paste);
+        CHECK(m.ui.composer.attachments.empty());
+        CHECK(m.ui.composer.text == "/tmp/shot.png");
     }
     {
         Model m;
@@ -444,16 +442,16 @@ TEST_CASE("composer paste: clipboard items and armored text") {
     using xibe::ComposerPaste;
     using K = xibe::Attachment::Kind;
     {
-        // An image and some text from the clipboard: an image chip and a paste.
+        // An image and some text from the clipboard: an image chip and verbatim text.
         Model m;
         ClipboardRead r;
         r.items.push_back({ClipboardItem::Kind::Image, "image/png", {}, "\x89PNGxxxx"});
         r.items.push_back({ClipboardItem::Kind::Text, "text/plain", {}, "hi there"});
         (void)composer_update(m, std::move(r));
-        REQUIRE(m.ui.composer.attachments.size() == 2);
+        REQUIRE(m.ui.composer.attachments.size() == 1);
         CHECK(m.ui.composer.attachments[0].kind == K::Image);
         CHECK(m.ui.composer.attachments[0].path == "<clipboard>");
-        CHECK(m.ui.composer.attachments[1].kind == K::Paste);
+        CHECK(m.ui.composer.text.find("hi there") != std::string::npos);
     }
     {
         // A saved file's path is typed in, not chipped.

@@ -273,13 +273,5 @@ TEST_CASE("wire matrix: a tool-less request names no tool and says so") {
         check(text.find("<tool-batching>") == std::string::npos
                   && text.find("<tool-rules>") == std::string::npos,
               at + ": a tool-less request gets advice about calling tools");
-        // The turn appends smart-mode after compose; it must follow the
-        // reach too, or it names `task` to a model with no tools.
-        check(!pf::sends_smart_mode(cfg, true, pf::Reach{}),
-              at + ": smart-mode is sent to a request with no tools");
     }
-    // With the plan reaching `task`, an orchestrating xibe turn sends it.
-    const auto xibe = pf::default_config();
-    check(pf::sends_smart_mode(xibe, true, pf::assumed_reach(xibe)),
-          "smart-mode is sent when the plan reaches `task`");
 }

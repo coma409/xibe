@@ -648,8 +648,13 @@ void apply_tool_output(Model& m, const ToolCallId& id,
             auto& q = m.d.pending_changes;
             auto it = std::ranges::find(q, ch.path, &FileChange::path);
             if (it != q.end()) {
-                std::string original = it->original_contents;
-                *it = diff::compute(ch.path, original, ch.new_contents);
+                // Keep the net original -> latest contents but defer the
+                // O(file) diff recompute to the first diff-review open; the
+                // eager compute here was the ToolExecOutput reducer's
+                // occasional 20-60 ms UI stall on repeated edits.
+                it->new_contents = std::move(ch.new_contents);
+                it->hunks.clear();
+                it->hunks_pending = true;
             } else {
                 q.push_back(std::move(ch));
             }

@@ -51,7 +51,6 @@ Cmd update(Model& m, msg::TodoMsg         tm);
 Cmd update(Model& m, msg::AgentsMsg       am);
 Cmd update(Model& m, msg::LoginMsg        lm);
 Cmd update(Model& m, msg::DiffReviewMsg   dm);
-Cmd update(Model& m, msg::SmartModeMsg    sm);
 Cmd update(Model& m, msg::WebSearchMsg    wm);
 Cmd update(Model& m, msg::PasteSettingsMsg pm);
 Cmd update(Model& m, msg::SkillsSettingsMsg pm);

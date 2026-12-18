@@ -140,7 +140,7 @@ constexpr bool need_allowed(Section s, std::string_view name) {
         case Section::ClaudeMd:
         case Section::LearnedMemory:
         case Section::Skills:
-        case Section::SmartMode:        return false;
+            return false;
     }
     return false;
 }

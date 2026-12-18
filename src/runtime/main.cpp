@@ -106,6 +106,7 @@
 #include "xibe/auth/auth.hpp"
 #include "xibe/auth/cred_crypt.hpp"
 #include "xibe/io/persistence.hpp"
+#include "xibe/io/memory_link.hpp"
 #include "xibe/io/shared_file.hpp"
 #include "xibe/i18n/startup.hpp"   // i18n::init — before anything renders
 #include "xibe/io/blob_gc.hpp"
@@ -348,6 +349,7 @@ void fputs_utf8(FILE* f, std::string_view s) {
 
 void print_version() {
     std::printf("xibe %s\n", ::xibe::version());
+    std::printf("build: %s\n", ::xibe::build_stamp());
     // Where diagnostics land, and whether they are being captured right now.
     // A user cannot send a log they cannot find, and `--version` is the first
     // thing anyone runs when asked "what are you on?" — so it is the one
@@ -741,6 +743,9 @@ void print_usage() {
         entry("  config doctor", "Check storage permissions and variables", kCmdGutter),
         entry("  config clean", "List files old versions left behind (--yes deletes)",
               kCmdGutter),
+        entry("  memory-link [cmd]", "Memory Link: connect a local or remote Agent memory "
+                                     "library (status|path|link <dir|git-url>|unlink|sync)",
+              kCmdGutter),
         entry("  hooks [list]", "Show configured lifecycle hooks + approval state", kCmdGutter),
         entry("  hooks approve", "Inspect + approve the active hooks file (hooks NEVER "
                                  "run unapproved; any change re-gates)", kCmdGutter),
@@ -1055,6 +1060,12 @@ Args parse_args(int argc, char** argv) {
         } else if (a == "sessions") {
             // `xibe sessions [--dump N]` — list Codex / Claude Code
             // sessions xibe can continue.
+            out.subcommand = std::move(a);
+            for (int j = i + 1; j < argc; ++j)
+                out.plugin_argv.emplace_back(argv[j]);
+            return out;
+        } else if (a == "memory-link") {
+            // `xibe memory-link [status|link <source>|unlink|sync|prompt]`
             out.subcommand = std::move(a);
             for (int j = i + 1; j < argc; ++j)
                 out.plugin_argv.emplace_back(argv[j]);
@@ -1456,6 +1467,7 @@ int run_main(int argc, char** argv, const maya::unlocked& cap) {
     if (args.subcommand == "help")    { print_usage();   return 0; }
     if (args.subcommand == "version") { print_version(); return 0; }
     if (args.subcommand == "diagnostics") return cmd_diagnostics();
+    if (args.subcommand == "memory-link") return memory_link::cli(args.plugin_argv);
 
     // The skill catalog cap (Settings → Skills) is installed ONCE, here: before
     // every subcommand that can read the catalog (`skills` prints the cap and
@@ -1605,7 +1617,6 @@ int run_main(int argc, char** argv, const maya::unlocked& cap) {
         }
         // An explicit --model binds every role, not just the main turn. Set
         // here so the TUI's init() sees it too -- it takes no argv (#70).
-        smart::tuning::model_pinned() = true;
     }
 
     // ── Filesystem sandbox boundary ─────────────────────────────────────
@@ -2169,16 +2180,7 @@ int run_main(int argc, char** argv, const maya::unlocked& cap) {
         // because the persisted config IS a RoleConfig. This used to be a
         // second hand-written copy of the slot mapping, which is precisely how
         // the two drifted.
-        smart::RoleConfig sa_smart = sa_settings.smart;
-        const auto sa_env = settings::registry::read_env(::xibe::IoAccess::grant());
-        if (sa_env.smart_enabled) sa_smart.enabled = *sa_env.smart_enabled;
-        settings::registry::apply_env(sa_smart, sa_env);
-        // An explicit --model is a contract, not a hint: every role runs on
-        // it. Without this, `--model X` bound the main turn while compaction
-        // and read-only subagents still routed to whatever the catalog said
-        // was cheaper -- a harness got billed for a model it never named
-        // (#70).
-        sa_smart.pinned_model = smart::tuning::model_pinned();
+        smart::RoleConfig sa_smart;   // Smart Mode removed: always disabled
         // The model CATALOG, for the same reason and with the same history.
         //
         // The TUI pushes this from init() and again on every catalog load

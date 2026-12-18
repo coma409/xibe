@@ -949,17 +949,6 @@ struct CloseTodoModal {};
 // cannot drift from that one.
 // `focus`: open with the cursor on this row id (settings search). Empty =
 // the usual first row.
-struct OpenSmartMode { std::string focus; };
-struct CloseSmartMode {};
-struct SmartModeKey { form::keys::Action action; };
-// Bracketed paste while a Smart Mode field is being edited — lands in the
-// field's buffer, not the composer behind the panel.
-struct SmartModePaste { std::string text; };
-// Reveal/hide the advanced routing-policy rows (^A). View state on the
-// overlay; the pane rebuilds. Not persisted.
-struct SmartModeAdvanced {};
-struct SmartModeClearSlot {};     // 'x' on a slot row: reset it to auto
-
 // ── Web Search (Settings → Web Search) ─────────────────────────
 // The web_search tool's policy: on/off, result count, ceiling, excluded
 // sites. One form pane, built from the settings registry's web_search.* rows;
@@ -1793,10 +1782,6 @@ using DiffReviewMsg = std::variant<
     DiffReviewNextFile, DiffReviewPrevFile,
     AcceptHunk, RejectHunk, AcceptAllChanges, RejectAllChanges>;
 
-using SmartModeMsg = std::variant<
-    OpenSmartMode, CloseSmartMode, SmartModeKey, SmartModePaste,
-    SmartModeAdvanced, SmartModeClearSlot>;
-
 // ── Web Search (web_search policy and services) ─────────────
 using WebSearchMsg = std::variant<
     OpenWebSearch, CloseWebSearch, WebSearchKey, WebSearchPaste,
@@ -1880,7 +1865,6 @@ using MsgBase = std::variant<
     msg::AgentsMsg,
     msg::LoginMsg,
     msg::DiffReviewMsg,
-    msg::SmartModeMsg,
     msg::WebSearchMsg,
     msg::PasteSettingsMsg,
     msg::SkillsSettingsMsg,
@@ -1938,7 +1922,6 @@ consteval int leaf_domain_count() {
          + int{in_variant_v<L, msg::AgentsMsg>}
          + int{in_variant_v<L, msg::LoginMsg>}
          + int{in_variant_v<L, msg::DiffReviewMsg>}
-         + int{in_variant_v<L, msg::SmartModeMsg>}
          + int{in_variant_v<L, msg::WebSearchMsg>}
          + int{in_variant_v<L, msg::PasteSettingsMsg>}
          + int{in_variant_v<L, msg::SkillsSettingsMsg>}
@@ -2011,7 +1994,7 @@ static_assert(leaf_domain_count<OpenSkillsSettings>()        == 1,
 // `std::visit(overload{...})` in update() that calls one detail::*_update per
 // domain, plus the matching XibeApp overload). Mismatch → the new domain
 // has no arm and dispatch loses it silently.
-static_assert(std::variant_size_v<MsgBase> == 29,
+static_assert(std::variant_size_v<MsgBase> == 28,
               "Msg domain count changed — update the dispatcher in "
               "src/runtime/app/update.cpp and this proof to match");
 

@@ -22,8 +22,8 @@ set(_XIBE_CONSOLIDATED
     tool_result_image_test
     image_dims_test
     quit_cancels_stream_test
-    midrun_freeze_test smart_mode_test smart_cost_test effort_plan_test stream_liveness_test wire_golden_test
-    smart_tuning_settings_test smart_routing_card_test settings_nav_test settings_search_general_test settings_rows_input_test
+    midrun_freeze_test effort_plan_test stream_liveness_test wire_golden_test
+    settings_nav_test settings_search_general_test settings_rows_input_test
     slash_menu_test
     effort_auto_test settings_multiproc_test
     wire_shared_test complexity_test copilot_token_test kimi_token_test
@@ -71,7 +71,7 @@ set(_XIBE_CONSOLIDATED
     empty_tool_args_test responses_log_test reasoning_ssot_test
     copilot_item_id_test wire_audit_test
     login_routing_test tool_advertisement_test gateway_context_window_test
-    smart_settings_roundtrip_test sandbox_parity_test context_ladder_test
+    sandbox_parity_test context_ladder_test
     sandbox_win_posture_test netproxy_allowlist_test sandbox_preset_roundtrip_test update_release_window_test
     capability_conformance_test
     run_stream_json_test
@@ -97,7 +97,7 @@ set(_XIBE_CONSOLIDATED
     slash_commands_test fuzzy_match_smoke
     provider_model_switch_test
     oauth_proactive_refresh_test maya_host_sequence_test
-    smart_slot_panel_stack_test account_switch_refresh_test fused_models_test
+    account_switch_refresh_test fused_models_test
     panel_sections_render_test provider_panel_sections_test settings_roundtrip_test
     queued_preview_test plan_footer_test cache_gauge_test
     credentials_test entitlement_test inflate_test

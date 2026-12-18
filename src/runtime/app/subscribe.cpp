@@ -783,23 +783,6 @@ std::optional<Msg> on_agents_panel(const KeyEvent& ev) {
 
 // Smart Mode config: shared grammar + vim nav; Space toggles the row,
 // x resets the selected slot to auto.
-// Smart Mode. Same three lines as Retrieval, by construction — that is what
-// keeps the two panes behaving identically.
-std::optional<Msg> on_smart_mode(const FormFocus& f, const KeyEvent& ev) {
-    // ^S re-pressed closes the pane it opened, the one chord that is genuinely
-    // pane-specific (the form layer has no concept of an open chord).
-    if (const auto v = nav::char_view(ev); v && v->ctrl && v->c == U's')
-        return Msg{CloseSmartMode{}};
-    // ^E reveals/hides the advanced routing-policy rows — same chord as the
-    // Rag pane's advanced toggle, one vocabulary across form panes. Bare
-    // letters no longer act anywhere (they type on text rows, nothing
-    // elsewhere).
-    if (!f.editing)
-        if (const auto v = nav::char_view(ev); v && v->ctrl && v->c == U'e')
-            return Msg{SmartModeAdvanced{}};
-    return on_form(f, ev, [](form::keys::Action a) { return Msg{SmartModeKey{a}}; });
-}
-
 // Web Search. Pure form pane — no pane-specific chords. Esc at the outer
 // level closes back to the settings list it was opened from.
 std::optional<Msg> on_web_search(const FormFocus& f, const KeyEvent& ev) {
@@ -1224,7 +1207,6 @@ std::optional<Msg> on_global(const KeyEvent& ev) {
                 case U'b': case U'B': return ComposerToggleLoop{};
                 case U'g': case U'G': return OpenCodeBlocks{};
                 case U'o': case U'O': return OpenToolOutput{};
-                case U's': case U'S': return OpenSmartMode{};
                 default: break;
             }
         }
@@ -1487,14 +1469,12 @@ std::optional<Msg> on_key(const Model& m, const KeyEvent& ev) {
     const bool chords_armed = strip_chords_armed(m);
 
     // Which mode each form-backed pane is in.
-    FormFocus rag_form, smart_form_snap, plugin_form_snap, appearance_form_snap;
+    FormFocus rag_form, plugin_form_snap, appearance_form_snap;
     FormFocus sandbox_form_snap, web_search_form_snap, paste_form_snap, prefill_form_snap;
     FormFocus skills_form_snap;
     bool appearance_picking = false;
     if (const auto* o = m.ui.panel.get<ui::panel::Rag>())
         rag_form = focus_of(o->embed.form);
-    if (const auto* o = m.ui.panel.get<ui::panel::SmartMode>())
-        smart_form_snap = focus_of(o->form);
     if (const auto* o = m.ui.panel.get<ui::panel::WebSearch>())
         web_search_form_snap = focus_of(o->form);
     if (const auto* o = m.ui.panel.get<ui::panel::PasteSettings>())
@@ -1612,7 +1592,6 @@ std::optional<Msg> on_key(const Model& m, const KeyEvent& ev) {
                         const auto* tl = m.ui.panel.get<pn::ThreadList>();
                         return on_thread_list(ev, tl && !tl->renaming.empty());
                     }
-                    case OK::SmartMode:      return on_smart_mode(smart_form_snap, ev);
                     case OK::WebSearch:      return on_web_search(web_search_form_snap, ev);
                     case OK::PasteSettings:  return on_paste_settings(paste_form_snap, ev);
                     case OK::SkillsSettings: return on_skills_settings(skills_form_snap, ev);
@@ -1751,7 +1730,6 @@ Msg on_paste(const Model& m, const maya::PasteEvent& pe) {
         return ThreadListRenamePaste{std::move(s)};
     if (filter_open) return PanelFilterPaste{std::move(s)};
     if (m.ui.panel.get<ui::panel::Rag>())         return RagEmbedPaste{std::move(s)};
-    if (m.ui.panel.get<ui::panel::SmartMode>())   return SmartModePaste{std::move(s)};
     if (m.ui.panel.get<ui::panel::WebSearch>())   return WebSearchPaste{std::move(s)};
     if (m.ui.panel.get<ui::panel::PasteSettings>()) return PasteSettingsPaste{std::move(s)};
     if (m.ui.panel.get<ui::panel::SkillsSettings>()) return SkillsSettingsPaste{std::move(s)};

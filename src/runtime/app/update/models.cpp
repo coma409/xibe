@@ -2,7 +2,6 @@
 // filter/select, slot-assign, the MRU ring, catalog freshness, and the
 // switch_to_model_ref / open_login_for helpers other arms dispatch to.
 
-#include "xibe/runtime/panel/smart_form.hpp"
 #include "xibe/runtime/app/update/internal.hpp"
 #include "xibe/runtime/app/update.hpp"
 
@@ -1126,8 +1125,6 @@ Cmd models_update(Model& m, msg::ModelsMsg pm) {
                 // slots too; re-opening Smart Mode per slot was the tedium
                 // this fixes.
                 ascend(m);
-                if (auto* sm = m.ui.panel.get<pn::SmartMode>())
-                    smart_form::focus_role(sm->form, assigned);
                 auto toast = set_status_toast(m, "Smart Mode slot set");
                 return Cmd::batch(std::move(slot_save), std::move(toast));
             }

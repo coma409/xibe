@@ -656,7 +656,6 @@ Cmd  agents_update        (Model& m, msg::AgentsMsg         am);
 [[nodiscard]] Cmd agent_view_send(Model& m);
 Cmd  login_update         (Model& m, msg::LoginMsg          lm);
 Cmd  diff_review_update   (Model& m, msg::DiffReviewMsg     dm);
-Cmd  smart_mode_update    (Model& m, msg::SmartModeMsg      sm);
 Cmd  web_search_update    (Model& m, msg::WebSearchMsg      wm);
 Cmd  paste_settings_update(Model& m, msg::PasteSettingsMsg  pm);
 Cmd  skills_settings_update(Model& m, msg::SkillsSettingsMsg pm);
@@ -683,11 +682,6 @@ Cmd  meta_update          (Model& m, msg::MetaMsg           mm);
 // point and wrong for the others. Navigation is a STACK, not a trapdoor —
 // Esc walks back the way you came in.
 void ascend(Model& m);
-
-// Build the Smart Mode pane from the live model + catalogue (meta.cpp).
-// Shared with picker.cpp, which reopens the pane after a slot assignment —
-// one builder means the reopened pane cannot differ from the original.
-[[nodiscard]] form::Form build_smart_form(const Model& m, bool advanced = false);
 
 // Each settings pane's full form, built exactly as the pane builds it, for
 // the Settings search index. Advanced rows included.

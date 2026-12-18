@@ -108,6 +108,9 @@ struct SubprocessOptions {
     // Working directory for the child. Empty = inherit our own (the session
     // workspace for a TUI launch).
     std::string cwd;
+    // Extra environment variables layered on the inherited environment
+    // (e.g. GIT_TERMINAL_PROMPT=0 for non-interactive git).
+    std::vector<std::pair<std::string, std::string>> env;
     // Keep stderr apart from stdout (SubprocessResult::err). Off by default:
     // a tool's output is the interleaving a terminal would show. Hooks need
     // them apart, stdout is their JSON reply and stderr their reason.

@@ -584,19 +584,10 @@ TEST_CASE("stats: a tab with nothing to say is not shown") {
     // An empty state is a tab admitting it should not have been drawn.
     const auto empty = rebuild(thread_of({}));
     const auto vis = st::visible_tabs(empty);
-    // Session is always available; Tools/Cache/Smart are not.
+    // Session is always available; Tools/Cache are not.
     CHECK(std::find(vis.begin(), vis.end(), st::Tab::Session) != vis.end());
     CHECK(std::find(vis.begin(), vis.end(), st::Tab::Tools) == vis.end());
     CHECK(std::find(vis.begin(), vis.end(), st::Tab::Cache) == vis.end());
-    CHECK(std::find(vis.begin(), vis.end(), st::Tab::Smart) == vis.end());
-}
-
-TEST_CASE("stats: Smart appears only once something was routed") {
-    const auto off = rebuild(thread_of({unrouted("gpt-5")}));
-    CHECK(!st::tab_available(st::Tab::Smart, off));
-
-    const auto on = rebuild(thread_of({served("a", ModelRole::Utility)}));
-    CHECK(st::tab_available(st::Tab::Smart, on));
 }
 
 TEST_CASE("stats: stepping never lands on a hidden tab") {

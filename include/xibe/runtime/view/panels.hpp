@@ -12,7 +12,6 @@ namespace xibe::ui {
 [[nodiscard]] maya::Element models_panel(const Model& m);
 [[nodiscard]] maya::Element providers_panel(const Model& m);
 [[nodiscard]] maya::Element thread_list_panel(const Model& m);
-[[nodiscard]] maya::Element smart_mode_panel(const Model& m);
 [[nodiscard]] maya::Element web_search_panel(const Model& m);
 [[nodiscard]] maya::Element paste_settings_panel(const Model& m);
 [[nodiscard]] maya::Element prefill_panel(const Model& m);

@@ -113,7 +113,6 @@ int main() {
     run(Model{}, L(settings::Category::Hooks),    "Hooks");
     run(Model{}, Msg{OpenAppearance{}}, "Appearance");
     run(Model{}, Msg{OpenSandbox{}},    "Sandbox");
-    run(Model{}, Msg{OpenSmartMode{}},  "Smart Mode");
     run(Model{}, Msg{OpenRag{}},        "RAG");
     run(Model{}, Msg{OpenWebSearch{}},  "Web Search");
     return 0;

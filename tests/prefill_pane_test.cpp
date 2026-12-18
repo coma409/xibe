@@ -32,6 +32,14 @@ Model send(Model m, Msg msg) {
     return std::move(mm);
 }
 
+// The pane tests below describe the Xibe preset (the default config is
+// Freehand now, which has no sections and no formatting choice).
+Model xibe_model() {
+    Model m;
+    m.d.persisted.prefill = pf::apply_profile({}, pf::Profile::Xibe);
+    return m;
+}
+
 const pn::Prefill& pane_of(const Model& m) {
     const auto* o = m.ui.panel.get<pn::Prefill>();
     REQUIRE(o != nullptr);
@@ -75,7 +83,7 @@ pf::PrefillBudget fixed_budget() {
 } // namespace
 
 TEST_CASE("prefill pane: the General list has a door that opens it") {
-    Model m;
+    Model m = xibe_model();
     const se::Item* door = nullptr;
     const auto items = se::items_for(m, se::Category::General);
     for (const auto& i : items)
@@ -110,14 +118,14 @@ TEST_CASE("settings: General lists doors first, then rows, each alphabetical") {
 }
 
 TEST_CASE("prefill pane: picking a profile writes every row and saves") {
-    Model m = send(Model{}, Msg{OpenPrefill{}});
+    Model m = send(xibe_model(), Msg{OpenPrefill{}});
     focus_row(m, "prefill.profile");
-    // custom is not offered on a preset, so Right from xibe wraps to none.
+    // custom is not offered on a preset; one step past xibe is freehand.
     {
-        Model w = send(Model{}, Msg{OpenPrefill{}});
+        Model w = send(xibe_model(), Msg{OpenPrefill{}});
         focus_row(w, "prefill.profile");
         auto [mn, c] = app::update(std::move(w), key(form::keys::Intent::AdjustUp));
-        CHECK(mn.d.persisted.prefill == pf::apply_profile({}, pf::Profile::None));
+        CHECK(mn.d.persisted.prefill == pf::apply_profile({}, pf::Profile::Freehand));
         CHECK(fx::count<xibe::SaveSettings>(c) == 1);
     }
     // One step down from xibe is local.
@@ -138,7 +146,7 @@ TEST_CASE("prefill pane: picking a profile writes every row and saves") {
 }
 
 TEST_CASE("prefill pane: editing a row reports custom and saves") {
-    Model m = send(Model{}, Msg{OpenPrefill{}});
+    Model m = send(xibe_model(), Msg{OpenPrefill{}});
     focus_row(m, "prefill.section.shell");
     auto [m2, cmd] = app::update(std::move(m), key(form::keys::Intent::Activate));
     CHECK(!m2.d.persisted.prefill.sections.has(pf::Section::Shell));
@@ -154,7 +162,7 @@ TEST_CASE("prefill pane: editing a row reports custom and saves") {
 // One choice writes both formatting bits, so at most one text is ever sent.
 TEST_CASE("prefill pane: output-formatting is full, compact or off") {
     using S = pf::Section;
-    Model m = send(Model{}, Msg{OpenPrefill{}});
+    Model m = send(xibe_model(), Msg{OpenPrefill{}});
     focus_row(m, "prefill.formatting");
     m = send(std::move(m), key(form::keys::Intent::AdjustUp));
     CHECK(choice_id(m, "prefill.formatting") == "compact");
@@ -170,7 +178,7 @@ TEST_CASE("prefill pane: output-formatting is full, compact or off") {
 }
 
 TEST_CASE("prefill pane: layout - spacer after Profile, compact rows grouped") {
-    const auto f = app::detail::prefill_form_for_search(Model{});
+    const auto f = app::detail::prefill_form_for_search(xibe_model());
     std::size_t profile = 0;
     while (profile < f.fields.size() && f.fields[profile].id != "prefill.profile") ++profile;
     REQUIRE(profile + 2 < f.fields.size());
@@ -190,7 +198,7 @@ TEST_CASE("prefill pane: layout - spacer after Profile, compact rows grouped") {
     }
 
     // Moving up from Identity skips the spacer and lands on Profile.
-    Model m = send(Model{}, Msg{OpenPrefill{}});
+    Model m = send(xibe_model(), Msg{OpenPrefill{}});
     focus_row(m, "prefill.identity");
     m = send(std::move(m), key(form::keys::Intent::MovePrev));
     CHECK(pane_of(m).form.focused()->id == "prefill.profile");
@@ -198,6 +206,7 @@ TEST_CASE("prefill pane: layout - spacer after Profile, compact rows grouped") {
 
 TEST_CASE("prefill pane: the gauge is the tally of the measured budget") {
     Model m0;
+    m0.d.persisted.prefill = pf::apply_profile({}, pf::Profile::Xibe);
     m0.d.persisted.tool_profile = "full";   // every tool up front: nothing deferred
     Model m = send(std::move(m0), Msg{OpenPrefill{}});
     const auto gen = pane_of(m).gen;
@@ -278,6 +287,7 @@ TEST_CASE("prefill pane: Esc closes it, and close_msg names it") {
 
 TEST_CASE("prefill pane: Wire tools opens per-tool rows, Esc comes back") {
     Model m0;
+    m0.d.persisted.prefill = pf::apply_profile({}, pf::Profile::Xibe);
     m0.d.persisted.tool_profile = "core";
     Model m = send(std::move(m0), Msg{OpenPrefill{}});
     focus_row(m, "prefill.tools");
@@ -330,6 +340,7 @@ TEST_CASE("prefill pane: Wire tools opens per-tool rows, Esc comes back") {
 
 TEST_CASE("prefill pane: the tool profile row moves every untouched tool") {
     Model m0;
+    m0.d.persisted.prefill = pf::apply_profile({}, pf::Profile::Xibe);
     m0.d.persisted.tool_profile = "core";
     Model m = send(std::move(m0), Msg{OpenPrefill{}});
     CHECK(choice_id(m, "prefill.tool_profile") == "core");

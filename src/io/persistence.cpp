@@ -1642,6 +1642,9 @@ std::vector<Thread> load_all_threads(Io, const lock_levels::below_file_lane& cap
         // index.json is our own cache. Neither is a thread — skip both.
         const auto fname = e.path().filename();
         if (fname == "acp_sessions.json" || fname == "index.json") continue;
+        // Legacy Freehand editable-context files (pre-`threads/context/`):
+        // not thread metadata; skip without trying to SAX-parse them.
+        if (fname.string().ends_with(".context.json")) continue;
 
         // A log-format thread is <id>.jsonl + <id>.ofs + <id>.meta.json.
         // The metadata sidecar is what this walk wants — it holds exactly
@@ -2944,6 +2947,11 @@ void remove_thread_files(const lock_levels::below_thread_log& cap, const ThreadI
             std::error_code ec;
             fs::remove(threads_dir() / (v + ".json"), ec);
             fs::remove(threads_dir() / (v + ".transcript.md"), ec);
+            // Freehand editable context (current dir + legacy root name).
+            fs::remove(threads_dir() / "context" / (v + ".json"), ec);
+            fs::remove(threads_dir() / "context" / (v + ".json.covered"), ec);
+            fs::remove(threads_dir() / (v + ".context.json"), ec);
+            fs::remove(threads_dir() / (v + ".context.json.covered"), ec);
             // The log format: .jsonl, .ofs, .meta.json.
             if (auto log = ThreadLog::open(ThreadId{v})) log->remove();
         }, id.value);
@@ -3719,64 +3727,6 @@ store::Settings load_settings_from_disk() {
             c.embed_dim            = static_cast<std::uint32_t>(
                                         r.value("embed_dim", static_cast<int>(c.embed_dim)));
         }
-        if (j.contains("smart") && j["smart"].is_object()) {
-            const auto& sm = j["smart"];
-            s.smart.enabled = sm.value("enabled", false);
-            // The seven sub-layer flags (route_internal, orchestrate,
-            // route_subagents, learn_routing, outcome_feedback, speculative,
-            // recall_plans) are no longer read. Keys left in an existing
-            // settings.json are ignored — three folded into the master switch,
-            // four deleted with the self-supervised layers. No migration
-            // needed: an unknown key was always tolerated.
-
-            // Slots read straight into the domain type. The FLAT wire keys are
-            // unchanged, so a settings.json written by an older build loads
-            // with its pins intact — the shape changed in memory, not on disk.
-            //
-            // A pin is `set` when it names a model, which is the same rule the
-            // old three-field mapping applied; keeping it here means there is
-            // one place that decides what a pinned slot IS.
-            const auto slot = [&](const char* model_key, const char* eff_key,
-                                  const char* prov_key) {
-                smart::SlotOverride o;
-                o.model = sm.value(model_key, "");
-                if (!o.model.empty()) {
-                    o.effort = effort_from_wire(sm.value(eff_key, ""));
-                    o.set    = true;
-                    // Missing (settings written before pins were
-                    // provider-scoped) ⇒ "" = unknown provenance, honoured
-                    // under every provider. Same behaviour as before the
-                    // field existed.
-                    o.provider = sm.value(prov_key, "");
-                }
-                return o;
-            };
-            s.smart.strategic =
-                slot("strategic_model", "strategic_effort", "strategic_provider");
-            s.smart.implementation =
-                slot("impl_model", "impl_effort", "impl_provider");
-            s.smart.utility =
-                slot("utility_model", "utility_effort", "utility_provider");
-
-            // Numeric routing policy, read by WALKING the registry — which
-            // is what clamps each value to its row's range on the way in, so
-            // a hand-edited settings.json cannot put the config into a state
-            // the UI could never produce. An absent key keeps the default.
-            for (const auto& d : settings::registry::kSettings) {
-                if (d.owner() != settings::registry::Owner::Smart) continue;
-                const auto dot = d.id.find('.');
-                const std::string key{d.id.substr(dot + 1)};
-                if (!sm.contains(key)) continue;
-                const auto& v = sm[key];
-                std::string as_text;
-                if      (v.is_boolean())        as_text = v.get<bool>() ? "true" : "false";
-                else if (v.is_number_integer()) as_text = std::to_string(v.get<long long>());
-                else if (v.is_number())         as_text = std::to_string(v.get<double>());
-                else if (v.is_string())         as_text = v.get<std::string>();
-                else continue;
-                (void)settings::registry::set(s.smart, d, as_text);
-            }
-        }
         // web_search policy (Settings → Web Search). Read by WALKING the
         // registry, so each value is clamped to its row's range on the way in
         // and a hand-edited settings.json cannot hold what the pane could not
@@ -3842,7 +3792,6 @@ store::Settings load_settings_from_disk() {
         // config until the user changes something. Applied after the JSON so
         // an export beats a stored value — the layering the locked row in the
         // settings UI advertises.
-        settings::registry::apply_env(internal_io(), s.smart);
     } catch (const std::exception& e) {
         util::dbglog("persistence.load_settings", e.what());
         if (!settings_unreadable().exchange(true)) quarantine_settings(settings_path());
@@ -4179,56 +4128,6 @@ json settings_document(const store::Settings& s) {
             if (c.embed_dim != 0)                r["embed_dim"]            = c.embed_dim;
         }
     }
-    // Smart Mode: persist only when meaningfully configured (enabled, any
-    // slot pinned, or a tuning row moved off its default) so a fresh config
-    // stays clean.
-    const bool smart_tuned = [&] {
-        for (const auto& d : settings::registry::kSettings)
-            if (d.owner() == settings::registry::Owner::Smart
-                && !settings::registry::is_default(s.smart, d)) return true;
-        return false;
-    }();
-    if (s.smart.enabled || s.smart.strategic.set || s.smart.implementation.set
-        || s.smart.utility.set || smart_tuned) {
-        nlohmann::json sm;
-        sm["enabled"] = s.smart.enabled;
-
-        // Slots written FLAT, the wire format older builds already read — the
-        // in-memory shape changed, the file did not. Provider provenance rides
-        // with each pin: a model id is only meaningful to the endpoint that
-        // serves it, so resolve_role replays a pin ONLY under the provider it
-        // was made on. Absent (old settings) reads back as "" = honour
-        // everywhere.
-        const auto put_slot = [&](const smart::SlotOverride& o,
-                                  const char* model_key, const char* eff_key,
-                                  const char* prov_key) {
-            if (o.model.empty()) return;
-            sm[model_key] = o.model;
-            if (const auto e = effort_wire(o.effort); !e.empty())
-                sm[eff_key] = std::string{e};
-            if (!o.provider.empty()) sm[prov_key] = o.provider;
-        };
-        put_slot(s.smart.strategic, "strategic_model", "strategic_effort",
-                 "strategic_provider");
-        put_slot(s.smart.implementation, "impl_model", "impl_effort",
-                 "impl_provider");
-        put_slot(s.smart.utility, "utility_model", "utility_effort",
-                 "utility_provider");
-
-        // Numeric routing policy, written by WALKING the registry — the same
-        // discipline the rag block uses. Only non-default rows are emitted,
-        // so settings.json stays readable and a shipped-default change still
-        // reaches users who never touched the knob.
-        for (const auto& d : settings::registry::kSettings) {
-            if (d.owner() != settings::registry::Owner::Smart) continue;
-            if (settings::registry::is_default(s.smart, d)) continue;
-            const auto dot = d.id.find('.');
-            const std::string key{d.id.substr(dot + 1)};
-            sm[key] = settings::registry::to_json(s.smart, d);
-        }
-        j["smart"] = std::move(sm);
-    }
-
     // web_search: written only when a row moved off its shipped default, so a
     // config that never opened the pane carries no `web_search` key at all — and
     // a future change to a default reaches everyone who never overrode it.

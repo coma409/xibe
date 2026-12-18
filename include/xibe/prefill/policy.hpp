@@ -82,6 +82,11 @@ struct PrefillPin {
 [[nodiscard]] std::string subagent_prompt(Io, const provider::Selection& selection,
                                           std::string_view role, bool read_only,
                                           int max_turns, std::chrono::seconds wall,
-                                          const prefill::Reach& reach);
+                                          const prefill::Reach& reach,
+                                          bool freehand = false);
+
+// True when XIBE_FULL_PROMPT=1 (legacy AGENTTY_FULL_PROMPT=1) is set: one-shot
+// and subagent runs then get the full xibe prompt instead of lean/Freehand.
+[[nodiscard]] bool full_prompt_requested() noexcept;
 
 } // namespace xibe::prefill

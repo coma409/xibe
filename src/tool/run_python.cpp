@@ -2,6 +2,7 @@
 
 #include "xibe/tool/run_python.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -25,21 +26,12 @@ constexpr int kDefaultTimeoutSec = 120;
 // Order matters and is the only interesting decision in this file:
 //   1. XIBE_PYTHON (legacy AGENTTY_PYTHON) — an absolute path, wins over
 //      everything. The escape hatch for a venv or a second interpreter.
-//   2. The bundled portable runtime, when this machine has one. It is the
-//      interpreter that already carries the office/pdf/ocr libraries.
-//   3. `python.exe` / `python3.exe` on PATH.
-//   4. A bare `python` as a last resort.
+//   2. `python.exe` / `python3.exe` on PATH.
+//   3. A bare `python` as a last resort.
 std::vector<std::string> python_candidates() {
     std::vector<std::string> out;
     for (const char* env_name : {"XIBE_PYTHON", "AGENTTY_PYTHON"}) {
         if (const char* e = std::getenv(env_name); e && e[0]) out.emplace_back(e);
-    }
-
-    for (const char* known :
-         {R"(D:\Program Files\坚祥数字助理GO\技能\_runtime\python\python.exe)",
-          R"(C:\Python315\python.exe)"}) {
-        std::error_code ec;
-        if (fs::is_regular_file(known, ec)) out.emplace_back(known);
     }
 
     // PATH scan: no shell involved, so no `where` quoting to get wrong.
@@ -64,6 +56,35 @@ std::vector<std::string> python_candidates() {
     return out;
 }
 
+// Scripts are kept for `path` re-runs, but not forever: drop files older
+// than a week and cap the directory at 400 scripts.
+void prune_scripts(const fs::path& dir) {
+    std::error_code ec;
+    const auto keep = std::chrono::hours{24 * 7};
+    const auto now = fs::file_time_type::clock::now();
+    struct Entry { fs::path p; fs::file_time_type mt; };
+    std::vector<Entry> files;
+    for (fs::directory_iterator it{dir, ec}, end; !ec && it != end; it.increment(ec)) {
+        std::error_code fec;
+        if (!it->is_regular_file(fec) || fec) continue;
+        if (it->path().extension() != ".py") continue;
+        const auto mt = fs::last_write_time(it->path(), fec);
+        if (fec) continue;
+        if (now - mt > keep) {
+            fs::remove(it->path(), fec);
+            continue;
+        }
+        files.push_back({it->path(), mt});
+    }
+    constexpr std::size_t kKeepMax = 400;
+    if (files.size() > kKeepMax) {
+        std::sort(files.begin(), files.end(),
+                  [](const Entry& a, const Entry& b) { return a.mt < b.mt; });
+        for (std::size_t i = 0; i + kKeepMax < files.size(); ++i)
+            fs::remove(files[i].p, ec);
+    }
+}
+
 // Scripts live outside the project so a Python call leaves no trace in the
 // user's diff review. The system temp dir is the first choice, but xibe's
 // sandbox only lets a tool WRITE where the workspace is, so the fallback is
@@ -82,6 +103,7 @@ fs::path script_path(const std::string& name, const std::string& cwd, bool& ok) 
         if (!ec) { dir = candidate; break; }
     }
     if (dir.empty()) return {};
+    prune_scripts(dir);
 
     std::string stem;
     for (const char c : name) {
@@ -123,7 +145,10 @@ const ToolDef& def() {
             "Bash/CI-style one-liners (`git status`, `dir`) still belong in `shell` — this tool is "
             "for logic, not for wrapping commands. Output is stdout+stderr, capped; the exit code is "
             "reported when non-zero. Interpreter: $XIBE_PYTHON, else python.exe/python3.exe on "
-            "PATH, else a bundled portable runtime.";
+            "PATH, else bare python. Scripts are kept for 7 days for `path` reuse. "
+            "PowerShell 5.1 writes redirected stdout in the OEM code page (GBK on zh-CN): read "
+            "bytes and decode 'gbk' (or set [Console]::OutputEncoding=[Text.Encoding]::UTF8 "
+            "first) instead of text=True.";
         t.input_schema = {
             {"type", "object"},
             {"properties",

@@ -253,12 +253,6 @@ inline auto visual_parts(const ThreadList& p) {
 }
 static_assert(visual::parts_cover_all<ThreadList>);
 
-inline auto visual_parts(const SmartMode& p) {
-    return std::make_tuple(visual::ref(static_cast<const WithFrom&>(p)),
-                           visual::ref(p.form), p.advanced);
-}
-static_assert(visual::parts_cover_all<SmartMode>);
-
 inline auto visual_parts(const WebSearch& p) {
     return std::make_tuple(visual::ref(static_cast<const WithFrom&>(p)),
                            visual::ref(p.form), visual::ref(p.scroll),

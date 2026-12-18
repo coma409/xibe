@@ -113,28 +113,24 @@ TEST_CASE("paste settings: decode_text off pastes richpaste lines as text") {
     // answers "not an image file").
     if (m.ui.composer.attachments.empty())
         m = send(std::move(m), Msg{ImagePathSniffed{.text = line}});
-    REQUIRE(m.ui.composer.attachments.size() == 1);
-    CHECK(m.ui.composer.attachments[0].kind == Attachment::Kind::Paste);
-    CHECK(m.ui.composer.attachments[0].body.bytes() == line);
+    CHECK(m.ui.composer.attachments.empty());
+    CHECK(m.ui.composer.text == line);
 }
 
-TEST_CASE("paste: an unbracketed paste in pieces is one chip") {
-    // Three reads of one paste: one chip, holding all of it.
+TEST_CASE("paste: an unbracketed paste in pieces lands as verbatim text") {
+    // Three reads of one paste: plain text is inserted verbatim at the caret.
     Model m;
     const std::string a(4095, 'x');
     m = send(std::move(m), Msg{ComposerPaste{a}});
     m = send(std::move(m), Msg{ComposerPaste{"yy", true, false, /*continues_paste=*/true}});
     m = send(std::move(m), Msg{ComposerPaste{"\nzz", true, false, /*continues_paste=*/true}});
-    REQUIRE(m.ui.composer.attachments.size() == 1);
-    const auto& att = m.ui.composer.attachments[0];
-    CHECK(att.body.bytes() == a + "yy\nzz");
-    CHECK(att.line_count == 2);
-    CHECK(attachment::chip_label(att) == "Pasted text \xc2\xb7 2 lines \xc2\xb7 4 KB");
+    CHECK(m.ui.composer.attachments.empty());
+    CHECK(m.ui.composer.text == a + "yy\nzz");
 
     // Typing after it is text, not more paste.
     m = send(std::move(m), Msg{ComposerCharInput{U'k'}});
     CHECK(m.ui.composer.text.back() == 'k');
-    CHECK(m.ui.composer.attachments.size() == 1);
+    CHECK(m.ui.composer.attachments.empty());
 }
 
 TEST_CASE("paste: an image sent as text, in pieces, becomes the image") {
@@ -266,8 +262,8 @@ TEST_CASE("paste: Ctrl+V asks kitty for images once, and an answer ends the walk
     CHECK(m.ui.clipboard_query_done == seq);
     // A late timeout for that ask does nothing.
     m = send(std::move(m), Msg{ClipboardQueryTimeout{seq}});
-    REQUIRE(m.ui.composer.attachments.size() == 1);   // the text, pasted once
-    CHECK(m.ui.composer.attachments[0].body.bytes() == "hello");
+    CHECK(m.ui.composer.attachments.empty());   // plain text is inserted, not chipped
+    CHECK(m.ui.composer.text == "hello");
     CHECK(m.s.status.find("couldn't") == std::string::npos);
 }
 

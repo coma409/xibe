@@ -92,7 +92,6 @@ std::pair<Model, Cmd> update(Model m, Msg msg,
         [&](msg::AgentsMsg am)       { return detail::agents_update       (m, std::move(am)); },
         [&](msg::LoginMsg lm)        { return detail::login_update        (m, std::move(lm)); },
         [&](msg::DiffReviewMsg dm)   { return detail::diff_review_update  (m, std::move(dm)); },
-        [&](msg::SmartModeMsg sm)    { return detail::smart_mode_update   (m, std::move(sm)); },
         [&](msg::WebSearchMsg wm)    { return detail::web_search_update   (m, std::move(wm)); },
         [&](msg::PasteSettingsMsg pm) { return detail::paste_settings_update(m, std::move(pm)); },
         [&](msg::SkillsSettingsMsg pm) { return detail::skills_settings_update(m, std::move(pm)); },
@@ -315,7 +314,6 @@ XIBE_DOMAIN_UPDATE(TodoMsg,         todo_update)
 XIBE_DOMAIN_UPDATE(AgentsMsg,       agents_update)
 XIBE_DOMAIN_UPDATE(LoginMsg,        login_update)
 XIBE_DOMAIN_UPDATE(DiffReviewMsg,   diff_review_update)
-XIBE_DOMAIN_UPDATE(SmartModeMsg,    smart_mode_update)
 XIBE_DOMAIN_UPDATE(WebSearchMsg,    web_search_update)
 XIBE_DOMAIN_UPDATE(PasteSettingsMsg, paste_settings_update)
 XIBE_DOMAIN_UPDATE(SkillsSettingsMsg, skills_settings_update)

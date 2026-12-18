@@ -115,9 +115,6 @@ Report build(Io io, const BuildInputs& in) {
                                 !pf::advertises_tools(in.prefill), reach};
         const std::string base = pf::compose(c, inputs);
         r.system_prompt = pf::with_overlay(base, overlay_id(in.selection));
-        const bool smart = pf::sends_smart_mode(in.prefill, in.orchestrate, reach);
-        if (smart) r.system_prompt += pf::smart_mode_block();
-
         // Each block alone, through compose() itself; what the shared
         // wrappers and separators add or save is the "joins" row, so the
         // rows sum to the prompt exactly.
@@ -133,7 +130,7 @@ Report build(Io io, const BuildInputs& in) {
         };
         row("identity", static_cast<long long>(alone(in.prefill.identity, {})));
         for (pf::Section s : pf::kSections) {
-            if (!in.prefill.sections.has(s) || s == pf::Section::SmartMode) continue;
+            if (!in.prefill.sections.has(s)) continue;
             long long b = 0;
             if (s == pf::Section::SandboxStanza) {
                 if (!in.prefill.sections.has(pf::Section::Environment)) continue;
@@ -146,9 +143,7 @@ Report build(Io io, const BuildInputs& in) {
             row(std::string{pf::tag_name(s)}, b);
         }
         row("overlay", static_cast<long long>(r.system_prompt.size())
-                     - static_cast<long long>(base.size())
-                     - (smart ? static_cast<long long>(pf::smart_mode_block().size()) : 0));
-        if (smart) row("smart-mode", static_cast<long long>(pf::smart_mode_block().size()));
+                     - static_cast<long long>(base.size()));
         row("joins", static_cast<long long>(r.system_prompt.size()) - sum);
     }
     r.system_bytes = r.system_prompt.size();

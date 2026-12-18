@@ -12,7 +12,6 @@
 
 #include "xibe/runtime/view/panels.hpp"
 #include "panels_common.hpp"
-#include "xibe/domain/smart_mode.hpp"   // kSmartModeRows
 
 #include <algorithm>
 #include <cassert>

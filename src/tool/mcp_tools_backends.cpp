@@ -1070,9 +1070,9 @@ ResolvedAgent resolve_agent_type(std::string_view t) {
 
 std::string subagent_system_prompt(Io io, const AgentType& type, int max_turns,
                                    std::chrono::seconds wall,
-                                   const prefill::Reach& reach) {
+                                   const prefill::Reach& reach, bool freehand) {
     return prefill::subagent_prompt(io, provider::active(), type.role, type.read_only,
-                                    max_turns, wall, reach);
+                                    max_turns, wall, reach, freehand);
 }
 
 std::string summarize_call(const ToolUse& tc) {
@@ -1403,6 +1403,14 @@ bool subagent_tool_allowed(const tools::ToolDef& t, const AgentType& type,
     // A subagent has no user of its own: its questions would surface as the
     // parent's prompt mid-delegation. It reports what it needs instead.
     if (t.name.value == "question") return false;
+    // Freehand subagents get the same single tool as the TUI (run_python),
+    // unless the run is explicitly read-only/offline.
+    if (!prefill::full_prompt_requested() && !type.read_only
+        && !(stats && (stats->read_only || stats->no_network))
+        && prefill::detect_profile(prefill::effective_prefill(
+               persistence::load_settings(IoAccess::grant()).prefill))
+               == prefill::Profile::Freehand)
+        return t.name.value == "run_python";
     if (!type.allow.empty()) {
         bool listed = false;
         for (auto n : type.allow)
@@ -1728,6 +1736,11 @@ provider::StreamResult run_one_completion(Thread& thread,
     auto allowed = [&](const tools::ToolDef& t) -> bool {
         return subagent_tool_allowed(t, type, stats);
     };
+    const bool freehand = !prefill::full_prompt_requested() && !type.read_only
+        && !(stats && (stats->read_only || stats->no_network))
+        && prefill::detect_profile(prefill::effective_prefill(
+               persistence::load_settings(IoAccess::grant()).prefill))
+               == prefill::Profile::Freehand;
     {
         // Same plan as the main loop (#98): every allowed tool callable, the
         // plan decides what rides the wire, tool_search finds the rest. The
@@ -1747,7 +1760,8 @@ provider::StreamResult run_one_completion(Thread& thread,
         // says so (dropping the tools already changes the cached prefix).
         req.system_prompt = subagent_system_prompt(IoAccess::grant(), type, max_turns, wall,   // subagent runs on a tool worker
                                                    no_tools ? prefill::Reach{}
-                                                            : tools::tool_loading::reach_of(tr.pool, plan));
+                                                            : tools::tool_loading::reach_of(tr.pool, plan),
+                                                   freehand);
         if (search_scope) *search_scope = no_tools ? SearchScope{} : std::move(plan.scope);
     }
     // The forced final report: no tools on the wire, so the model can only

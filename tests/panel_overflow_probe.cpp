@@ -40,7 +40,6 @@
 #include "xibe/runtime/app/deps.hpp"
 #include "xibe/runtime/model.hpp"
 #include "xibe/runtime/view/panels.hpp"
-#include "xibe/runtime/panel/smart_form.hpp"
 
 #include <maya/render/canvas.hpp>
 #include <maya/render/renderer.hpp>
@@ -53,7 +52,6 @@
 #include <vector>
 
 namespace pn    = xibe::ui::panel;
-namespace smart_form = xibe::smart_form;
 
 using namespace xibe;
 
@@ -94,10 +92,6 @@ const std::vector<Case>& cases() {
          ui::providers_panel},
         {"thread list",       [](Model& m) { m.ui.panel.descend(pn::ThreadList{{}}); },
          ui::thread_list_panel},
-        {"smart mode",        [](Model& m) {
-             smart_form::Inputs in;
-             m.ui.panel.descend(pn::SmartMode{{}, smart_form::build_form(in)});
-         }, ui::smart_mode_panel},
         {"stats viewer",      [](Model& m) { m.ui.panel.descend(pn::Stats{}); },
          ui::stats_panel},
     };

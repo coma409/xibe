@@ -105,7 +105,6 @@ namespace {
     using P = se::ListOpen::Pane;
     switch (h.pane) {
         case P::Rag:        return Msg{OpenRag{h.row}};
-        case P::Smart:      return Msg{OpenSmartMode{h.row}};
         case P::Appearance: return Msg{OpenAppearance{h.row}};
         case P::Sandbox:    return Msg{OpenSandbox{h.row}};
         case P::WebSearch:  return Msg{OpenWebSearch{h.row}};
@@ -123,7 +122,6 @@ std::vector<se::ListOpen::Hit> settings_search_index(const Model& m) {
     using P = se::ListOpen::Pane;
     std::vector<se::ListOpen::Hit> out;
     se::index_form(out, rag_form_for_search(m),        P::Rag);
-    se::index_form(out, build_smart_form(m, true),     P::Smart);
     se::index_form(out, appearance_form_for_search(m), P::Appearance);
     se::index_form(out, sandbox_form_for_search(m),    P::Sandbox);
     se::index_form(out, web_search_form_for_search(m), P::WebSearch);
@@ -315,9 +313,6 @@ Cmd settings_list_update(Model& m, msg::SettingsListMsg sm) {
                     // cursor and its own parent chain — as the pane's Esc
                     // target. No hand-stamped origin, nothing to forget.
                     return reenter(m, Msg{OpenRag{}});
-                }
-                case se::Action::OpenSmart: {
-                    return reenter(m, Msg{OpenSmartMode{}});
                 }
                 case se::Action::OpenAppearance: {
                     return reenter(m, Msg{OpenAppearance{}});

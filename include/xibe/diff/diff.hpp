@@ -20,6 +20,10 @@ struct FileChange {
     int added   = 0;
     int removed = 0;
     std::vector<Hunk> hunks;
+    // True when a later edit to the same path replaced new_contents and the
+    // diff hunks/counts are recomputed lazily (diff review open), keeping
+    // ToolExecOutput off the diff-compute cost on the UI thread.
+    bool hunks_pending = false;
     std::string original_contents;
     std::string new_contents;
 };

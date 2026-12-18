@@ -65,7 +65,6 @@ std::optional<maya::Element> pick_panel(const Model& m) {
         case OK::Models:    return models_panel(m);
         case OK::Providers: return providers_panel(m);
         case OK::ThreadList:     return thread_list_panel(m);
-        case OK::SmartMode:      return smart_mode_panel(m);
         case OK::WebSearch:      return web_search_panel(m);
         case OK::PasteSettings:  return paste_settings_panel(m);
         case OK::Prefill:        return prefill_panel(m);

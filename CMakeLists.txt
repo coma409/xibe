@@ -530,8 +530,27 @@ target_include_directories(xibe PRIVATE include)
 set_target_properties(xibe PROPERTIES CXX_SCAN_FOR_MODULES OFF)
 # The version lives in one TU (src/version.cpp, in xibe_io_obj); everything
 # else reads ::xibe::version(). Bumping project(VERSION) recompiles just it.
+find_program(XIBE_GIT_EXECUTABLE git)
+set(_xibe_build_stamp "unknown")
+if(XIBE_GIT_EXECUTABLE)
+    execute_process(
+        COMMAND "${XIBE_GIT_EXECUTABLE}" -C "${CMAKE_SOURCE_DIR}" rev-parse --short=12 HEAD
+        OUTPUT_VARIABLE _xibe_rev OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE _xibe_rev_rc ERROR_QUIET)
+    if(_xibe_rev_rc EQUAL 0 AND NOT _xibe_rev STREQUAL "")
+        execute_process(
+            COMMAND "${XIBE_GIT_EXECUTABLE}" -C "${CMAKE_SOURCE_DIR}" status --porcelain
+            OUTPUT_VARIABLE _xibe_dirty OUTPUT_STRIP_TRAILING_WHITESPACE
+            RESULT_VARIABLE _xibe_dirty_rc ERROR_QUIET)
+        set(_xibe_build_stamp "${_xibe_rev}")
+        if(_xibe_dirty_rc EQUAL 0 AND NOT _xibe_dirty STREQUAL "")
+            string(APPEND _xibe_build_stamp "-dirty")
+        endif()
+    endif()
+endif()
+message(STATUS "xibe: local build stamp ${_xibe_build_stamp}")
 set_source_files_properties(src/version.cpp PROPERTIES
-    COMPILE_DEFINITIONS XIBE_VERSION="${PROJECT_VERSION}")
+    COMPILE_DEFINITIONS "XIBE_VERSION=\"${PROJECT_VERSION}\";XIBE_BUILD_STAMP=\"${_xibe_build_stamp}\"")
 if(XIBE_MCP)
     # main.cpp branches on XIBE_MCP (the `mcp-serve` subcommand). The objlibs
     # get this macro via xibe_objlib(); main.cpp is compiled straight into

@@ -60,8 +60,6 @@ void install_stub_deps() {
 // pane's async plumbing, not of the navigation being tested.
 Model press_escape(Model m) {
     const auto esc = form::keys::Action{form::keys::Intent::Close};
-    if (m.ui.panel.is<pn::SmartMode>())
-        return app::update(std::move(m), Msg{SmartModeKey{esc}}).first;
     if (m.ui.panel.is<pn::Rag>()) {
         m = app::update(std::move(m), Msg{RagEmbedKey{esc}}).first;
         if (m.ui.panel.is<pn::Rag>())
@@ -94,18 +92,6 @@ Model run_from_palette(Model m, std::string_view query, Command expect) {
 }
 
 } // namespace
-
-TEST_CASE("settings nav: ^S then Esc closes to the thread") {
-    // A direct chord is not navigation — you did not descend from anywhere, so
-    // there is nothing to go back to and Esc means "done".
-    install_stub_deps();
-    Model m;
-    m = app::update(std::move(m), Msg{OpenSmartMode{}}).first;
-    REQUIRE(m.ui.panel.is<pn::SmartMode>());
-
-    m = press_escape(std::move(m));
-    CHECK(m.ui.panel.is<pn::None>());
-}
 
 TEST_CASE("settings nav: palette → pane → Esc returns to the palette") {
     // …with the FULL palette state the user left: the query they typed and
@@ -187,15 +173,6 @@ TEST_CASE("settings nav: settings list → pane → Esc returns to the list") {
     };
 
     {
-        auto [m, idx] = descend(settings::Action::OpenSmart);
-        REQUIRE(m.ui.panel.is<pn::SmartMode>());
-        m = press_escape(std::move(m));
-        REQUIRE(m.ui.panel.is<pn::SettingsList>());
-        CHECK(m.ui.panel.get<pn::SettingsList>()->concern
-              == settings::Category::General);
-        CHECK(m.ui.panel.get<pn::SettingsList>()->index == idx);
-    }
-    {
         auto [m, idx] = descend(settings::Action::OpenRag);
         REQUIRE(m.ui.panel.is<pn::Rag>());
         m = press_escape(std::move(m));
@@ -238,34 +215,6 @@ TEST_CASE("settings fields: a RAG pipeline toggle saves on its own") {
                     Msg{RagEmbedKey{intent(form::keys::Intent::AdjustUp)}}).first;
     CHECK(next.d.persisted.rag.dedup == false);
     CHECK(next.d.persisted.rag.configured);
-}
-
-TEST_CASE("settings fields: typing a Smart Mode number keeps the edit, commits on leave") {
-    // Each digit used to rebuild the form, which ended the edit after one key.
-    install_stub_deps();
-    Model m;
-    m.d.smart.enabled = true;   // the policy rows are locked while routing is off
-    m = app::update(std::move(m), Msg{OpenSmartMode{}}).first;
-    m = app::update(std::move(m), Msg{SmartModeAdvanced{}}).first;
-    auto* o = m.ui.panel.get<pn::SmartMode>();
-    REQUIRE(o != nullptr);
-    focus_on(o->form, "smart.deep_margin");
-    const auto* d = settings::registry::find("smart.deep_margin");
-    REQUIRE(d != nullptr);
-    const auto want = static_cast<int>(d->max);
-    REQUIRE(want != m.d.smart.deep_margin);
-
-    // Enter, Backspace, digit, Enter: several keystrokes inside one edit.
-    m = app::update(std::move(m), Msg{SmartModeKey{intent(form::keys::Intent::Activate)}}).first;
-    m = app::update(std::move(m), Msg{SmartModeKey{intent(form::keys::Intent::Backspace)}}).first;
-    m = app::update(std::move(m),
-                    Msg{SmartModeKey{digit(static_cast<char32_t>('0' + want))}}).first;
-    o = m.ui.panel.get<pn::SmartMode>();
-    REQUIRE(o != nullptr);
-    CHECK(o->form.editing());
-    // Enter while editing translates to LeaveField.
-    m = app::update(std::move(m), Msg{SmartModeKey{intent(form::keys::Intent::LeaveField)}}).first;
-    CHECK(m.d.smart.deep_margin == want);
 }
 
 TEST_CASE("settings nav: every list is reachable from Settings") {
@@ -311,50 +260,4 @@ TEST_CASE("settings nav: General settings opens from the palette") {
           == settings::Category::General);
     m = press_escape(std::move(m));
     CHECK(m.ui.panel.is<pn::Palette>());   // snapshot restore, as everywhere
-}
-
-TEST_CASE("settings nav: the origin survives a slot round trip") {
-    // Assigning a model slot hands off to the model picker: the WHOLE
-    // SmartMode pane (form, advanced, its own parent chain) rides in the
-    // assign-mode picker's `from` snapshot, and Esc restores it — with the
-    // pane still knowing where it was opened FROM.
-    //
-    // Reached via the settings list, which is where Smart Mode lives now
-    // (^S is the other door). The origin under test is the one the pane
-    // records on the way in, whatever that origin happens to be.
-    install_stub_deps();
-    Model m;
-    m = app::update(std::move(m),
-                    Msg{OpenSettingsList{settings::Category::General}}).first;
-    REQUIRE(m.ui.panel.is<pn::SettingsList>());
-    {
-        auto* o = m.ui.panel.get<pn::SettingsList>();
-        const auto rows = settings::items_for(m, o->concern);
-        int idx = -1;
-        for (int i = 0; i < static_cast<int>(rows.size()); ++i)
-            if (rows[static_cast<std::size_t>(i)].action
-                    == settings::Action::OpenSmart)
-                idx = i;
-        REQUIRE(idx >= 0);
-        o->index = idx;
-    }
-    m = app::update(std::move(m), Msg{SettingsListActivate{}}).first;
-    REQUIRE(m.ui.panel.is<pn::SmartMode>());
-
-    // Descend into the picker the REAL way: the hand-off descend()s an
-    // assign-mode Models carrying the pane in its snapshot.
-    {
-        pn::Models picker{{0, ""}, {}, smart::ModelRole::Strategic};
-        m.ui.panel.descend(std::move(picker));
-    }
-    m = app::update(std::move(m), Msg{OpenModels{}}).first;
-    REQUIRE(m.ui.panel.is<pn::Models>());
-    REQUIRE(m.ui.panel.get<pn::Models>()->assign_slot
-            == smart::ModelRole::Strategic);
-    m = app::update(std::move(m), Msg{CloseModels{}}).first;
-
-    // Back on the pane — and Esc must still know where it came from.
-    REQUIRE(m.ui.panel.is<pn::SmartMode>());
-    m = press_escape(std::move(m));
-    CHECK(m.ui.panel.is<pn::SettingsList>());
 }

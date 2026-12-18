@@ -58,11 +58,9 @@
 #include "agtest.hpp"
 
 #include "xibe/runtime/app/program.hpp"
-#include "xibe/runtime/panel/smart_form.hpp"
 #include "xibe/runtime/model.hpp"
 
 namespace pn = xibe::ui::panel;
-namespace smart = xibe::smart;
 
 using xibe::Model;
 using xibe::app::XibeApp;
@@ -366,18 +364,6 @@ const std::vector<Axis>& visual_axes() {
             s.disabled = true;   // distinct from plain disconnected
             s.tools.push_back({"current_date", "", true, false});
             m.ui.plugins.servers.push_back(std::move(s));
-        }},
-        {"smart_mode overlay opens", [](Model& m) {
-            xibe::smart_form::Inputs in;
-            in.enabled = true;
-            m.ui.panel.descend(pn::SmartMode{{}, xibe::smart_form::build_form(in)});
-        }},
-        {"smart_mode cursor move", [](Model& m) {
-            xibe::smart_form::Inputs in;
-            in.enabled = true;
-            auto f = xibe::smart_form::build_form(in);
-            xibe::smart_form::focus_role(f, xibe::smart::ModelRole::Utility);
-            m.ui.panel.descend(pn::SmartMode{{}, std::move(f)});
         }},
         {"rag picker opens", [](Model& m) {
             xibe::rag_settings::Open o;

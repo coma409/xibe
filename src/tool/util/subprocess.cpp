@@ -73,6 +73,7 @@ SubprocessResult run_via_child(std::vector<std::string> argv, const SubprocessOp
     run.cwd = opts.cwd;
     // Encoding overrides for every child, shell or argv form.
     run.env = shell_encoding_env();
+    for (const auto& kv : opts.env) run.env.push_back(kv);
     run.windows_command_line = std::move(win_cmdline);
     run.idle = opts.timeout;
     run.wall = [&]() -> std::chrono::seconds {

@@ -16,7 +16,6 @@
 #include "xibe/runtime/panel/form.hpp"
 #include "xibe/runtime/panel/nav.hpp"
 #include "xibe/runtime/panel/rag.hpp"
-#include "xibe/runtime/panel/smart_form.hpp"
 #include "xibe/runtime/panel/settings/categories.hpp"
 #include "xibe/runtime/panel/settings/items.hpp"
 #include "xibe/runtime/panel/step.hpp"
@@ -217,8 +216,8 @@ TEST_CASE("settings rows: list keys move, open and come back") {
 }
 
 TEST_CASE("settings rows: a paste lands in the open pane, never the composer") {
-    // Appearance and Sandbox were missing from the paste router, and RAG,
-    // Smart Mode and Plugin only took a paste mid-edit; the rest fell
+    // Appearance and Sandbox were missing from the paste router, and RAG
+    // and Plugin only took a paste mid-edit; the rest fell
     // through to the composer hidden behind the pane.
     install_stub_deps();
     const auto composer_after = [](Msg open, Model start = {}) {
@@ -232,7 +231,6 @@ TEST_CASE("settings rows: a paste lands in the open pane, never the composer") {
     sb.d.persisted.sandbox.configured = true;
     CHECK_MESSAGE(composer_after(Msg{OpenAppearance{}}), "Appearance");
     CHECK_MESSAGE(composer_after(Msg{OpenSandbox{}}, std::move(sb)), "Sandbox");
-    CHECK_MESSAGE(composer_after(Msg{OpenSmartMode{}}), "Smart Mode");
     CHECK_MESSAGE(composer_after(Msg{OpenRag{}}), "RAG");
     CHECK_MESSAGE(composer_after(Msg{OpenWebSearch{}}), "Web Search");
     CHECK_MESSAGE(composer_after(Msg{OpenSkillsSettings{}}), "Skills");
@@ -288,16 +286,6 @@ TEST_CASE("settings search: finds a setting in any pane and opens it on that row
     CHECK(m.ui.panel.get<pn::SettingsList>() == nullptr);
 }
 
-TEST_CASE("settings search: an advanced row opens with advanced rows shown") {
-    install_stub_deps();
-    Model m = app::update(Model{}, Msg{OpenSmartMode{"smart.deep_margin"}}).first;
-    auto* o = m.ui.panel.get<pn::SmartMode>();
-    REQUIRE(o != nullptr);
-    CHECK(o->advanced);
-    REQUIRE(o->form.focused() != nullptr);
-    CHECK(o->form.focused()->id == "smart.deep_margin");
-}
-
 TEST_CASE("settings search: every indexed row exists in the pane it names") {
     // The index is built from the panes' own forms, so each hit must open on
     // a real row. Catches a pane whose open path builds a different form.
@@ -317,7 +305,6 @@ TEST_CASE("settings search: every indexed row exists in the pane it names") {
             continue;
         }
         Msg open = h.pane == P::Rag        ? Msg{OpenRag{h.row}}
-                 : h.pane == P::Smart      ? Msg{OpenSmartMode{h.row}}
                  : h.pane == P::Appearance ? Msg{OpenAppearance{h.row}}
                  : h.pane == P::Sandbox    ? Msg{OpenSandbox{h.row}}
                  : h.pane == P::Paste      ? Msg{OpenPasteSettings{h.row}}
@@ -327,7 +314,6 @@ TEST_CASE("settings search: every indexed row exists in the pane it names") {
         m = app::update(std::move(m), std::move(open)).first;
         const form::Form* f = nullptr;
         if (auto* x = m.ui.panel.get<pn::Rag>())        f = &x->embed.form;
-        if (auto* x = m.ui.panel.get<pn::SmartMode>())  f = &x->form;
         if (auto* x = m.ui.panel.get<pn::Appearance>()) f = &x->pane.form;
         if (auto* x = m.ui.panel.get<pn::Sandbox>())    f = &x->pane.form;
         if (auto* x = m.ui.panel.get<pn::WebSearch>())  f = &x->form;
@@ -1223,45 +1209,6 @@ TEST_CASE("settings rows: every Sandbox row takes input") {
                  auto* o = m.ui.panel.get<pn::Sandbox>();
                  return o ? &o->pane.form : nullptr;
              }, {}, std::move(m));
-}
-
-TEST_CASE("settings rows: every Smart Mode row takes input") {
-    // Starts off: the walk's first row is the switch, which turns routing on
-    // and unlocks the rest (locked-while-off is pinned below).
-    exercise("Smart Mode", Msg{OpenSmartMode{}},
-             [](Model& m) -> form::Form* {
-                 auto* o = m.ui.panel.get<pn::SmartMode>();
-                 return o ? &o->form : nullptr;
-             });
-}
-
-TEST_CASE("settings rows: Smart Mode off locks what only routing reads") {
-    install_stub_deps();
-    Model m = app::update(Model{}, Msg{OpenSmartMode{"smart.deep_margin"}}).first;
-    auto* o = m.ui.panel.get<pn::SmartMode>();
-    REQUIRE(o != nullptr);
-    int policy_rows = 0;
-    for (const auto& f : o->form.fields) {
-        if (f.is_header()) continue;
-        if (f.id == smart_form::kFieldEnabled) { CHECK(!f.locked); continue; }
-        CHECK_MESSAGE(f.locked, f.id << " is editable while Smart Mode is off");
-        CHECK_MESSAGE(f.locked_reason.find("Smart Mode is off") != std::string::npos, f.id);
-        if (f.id.starts_with("smart.")) ++policy_rows;
-    }
-    CHECK(policy_rows >= 5);
-
-    // On, with the main turn not routed: only the floor stays locked.
-    Model on;
-    on.d.smart.enabled = true;
-    on.d.smart.route_main_turn = false;
-    on = app::update(std::move(on), Msg{OpenSmartMode{}}).first;
-    const auto* floor = on.ui.panel.get<pn::SmartMode>()->form.find("smart.main_turn_floor");
-    REQUIRE(floor != nullptr);
-    CHECK(floor->locked);
-    CHECK(floor->locked_reason.find("not routed") != std::string::npos);
-    const auto* route = on.ui.panel.get<pn::SmartMode>()->form.find("smart.route_main_turn");
-    REQUIRE(route != nullptr);
-    CHECK(!route->locked);
 }
 
 TEST_CASE("settings rows: every RAG row takes input") {

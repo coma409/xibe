@@ -22,7 +22,6 @@
 #include "xibe/runtime/panel/nav.hpp"
 #include "xibe/runtime/panel/top.hpp"        // pn::top: the inline prompts too
 #include "xibe/domain/question.hpp"
-#include "xibe/runtime/panel/smart_form.hpp"
 #include "xibe/runtime/panel/web_search_form.hpp"
 
 #include <string>
@@ -85,11 +84,6 @@ const std::vector<Case>& cases() {
          [](Model& m) { m.ui.panel.descend(pn::Providers{{}}); }},
         {pn::Kind::ThreadList, "thread list",
          [](Model& m) { m.ui.panel.descend(pn::ThreadList{{}}); }},
-        {pn::Kind::SmartMode, "smart mode",
-         [](Model& m) {
-             smart_form::Inputs in;
-             m.ui.panel.descend(pn::SmartMode{{}, smart_form::build_form(in)});
-         }},
         {pn::Kind::WebSearch, "web search",
          [](Model& m) {
              m.ui.panel.descend(pn::WebSearch{{}, web_search_form::build_form(m.d.persisted.web_search, m.env.settings)});

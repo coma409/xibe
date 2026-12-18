@@ -22,6 +22,20 @@
 
 #include <nlohmann/json.hpp>
 
+#if defined(_WIN32)
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  include <winsock2.h>
+#  include <ws2tcpip.h>
+#else
+#  include <fcntl.h>
+#  include <netdb.h>
+#  include <sys/socket.h>
+#  include <sys/types.h>
+#  include <unistd.h>
+#endif
+
 #ifndef XIBE_HAS_RAGCPP
 #  define XIBE_HAS_RAGCPP 1
 #endif
@@ -35,6 +49,76 @@ namespace xibe::rag::embed {
 namespace {
 
 using json = nlohmann::json;
+
+// A fast TCP reachability check before the expensive rag-cpp probe. Ollama
+// being down used to cost two ~2 s embed attempts (preferred model, then
+// default model) on every startup; a non-blocking connect bounds that to
+// ~250 ms and skips the probe entirely when nothing is listening.
+bool endpoint_reachable(const std::string& host, std::uint16_t port,
+                        int timeout_ms = 250) {
+    if (host.empty() || port == 0) return false;
+    addrinfo hints{};
+    hints.ai_family   = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo* res = nullptr;
+    const std::string service = std::to_string(port);
+#if defined(_WIN32)
+    WSADATA wsa{};
+    if (::WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return false;
+#endif
+    if (::getaddrinfo(host.c_str(), service.c_str(), &hints, &res) != 0 || !res) {
+#if defined(_WIN32)
+        ::WSACleanup();
+#endif
+        return false;
+    }
+    bool ok = false;
+    for (addrinfo* ai = res; ai && !ok; ai = ai->ai_next) {
+#if defined(_WIN32)
+        SOCKET s = ::socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+        if (s == INVALID_SOCKET) continue;
+        u_long nonblock = 1;
+        ::ioctlsocket(s, FIONBIO, &nonblock);
+#else
+        int s = ::socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+        if (s < 0) continue;
+        const int flags = ::fcntl(s, F_GETFL, 0);
+        if (flags >= 0) ::fcntl(s, F_SETFL, flags | O_NONBLOCK);
+#endif
+        int rc = ::connect(s, ai->ai_addr, static_cast<int>(ai->ai_addrlen));
+        if (rc != 0) {
+            fd_set wfds;
+            FD_ZERO(&wfds);
+            FD_SET(s, &wfds);
+            timeval tv{timeout_ms / 1000, (timeout_ms % 1000) * 1000};
+            rc = ::select(static_cast<int>(s) + 1, nullptr, &wfds, nullptr, &tv);
+            if (rc > 0) {
+                int err = 0;
+#if defined(_WIN32)
+                int len = sizeof(err);
+                ::getsockopt(s, SOL_SOCKET, SO_ERROR,
+                             reinterpret_cast<char*>(&err), &len);
+#else
+                socklen_t len = sizeof(err);
+                ::getsockopt(s, SOL_SOCKET, SO_ERROR, &err, &len);
+#endif
+                ok = (err == 0);
+            }
+        } else {
+            ok = true;
+        }
+#if defined(_WIN32)
+        ::closesocket(s);
+#else
+        ::close(s);
+#endif
+    }
+#if defined(_WIN32)
+    ::WSACleanup();
+#endif
+    ::freeaddrinfo(res);
+    return ok;
+}
 
 // FNV-1a. Same primitives adapter.cpp uses for its manifest fingerprints, so
 // identity hashing reads consistently with the rest of the retrieval layer.
@@ -355,6 +439,10 @@ ProbeResult probe_one(const EmbedConfig& c) {
 }  // namespace
 
 ProbeResult probe(const EmbedConfig& c) {
+    const Backend b = concrete(c.backend);
+    if (!is_in_process(b) && b != Backend::Disabled && !endpoint_reachable(c.host, c.port))
+        return ProbeErr{"embed endpoint " + c.host + ":" + std::to_string(c.port)
+                        + " is unreachable"};
     if (c.backend == Backend::Auto && c.model == EmbedConfig{}.model) {
         EmbedConfig better = c;
         better.model = std::string{kAutoPreferred};

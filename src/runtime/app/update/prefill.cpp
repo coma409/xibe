@@ -93,7 +93,6 @@ constexpr std::size_t kReviewWidth = 64;
         case pf::Section::ClaudeMd:           return "CLAUDE.md";
         case pf::Section::LearnedMemory:      return "learned memory";
         case pf::Section::Skills:             return "skills";
-        case pf::Section::SmartMode:          return "smart-mode delegation rules for agents";
     }
     std::terminate();
 }
@@ -120,7 +119,6 @@ constexpr std::size_t kReviewWidth = 64;
         case pf::Section::ClaudeMd:           return "user, project and local files";
         case pf::Section::LearnedMemory:      return "facts saved with `remember`";
         case pf::Section::Skills:             return "catalog of skill names";
-        case pf::Section::SmartMode:          return "when to hand work to subagents; Smart Mode routing works without it";
     }
     std::terminate();
 }
@@ -154,7 +152,6 @@ constexpr std::array kEnvironmentRows{
 constexpr std::array kContextRows{
     pf::Section::AgentsMd, pf::Section::ClaudeMd, pf::Section::LearnedMemory,
     pf::Section::Skills, pf::Section::MemoryTools};
-constexpr std::array kRoutingRows{pf::Section::SmartMode};
 
 // OutputFormatting and OutputRules are one row, the formatting choice, drawn
 // first under xibe's instructions.
@@ -163,7 +160,6 @@ constexpr std::array kGroups{
     Groups{"Compact for local models", kCompactRows},
     Groups{"Environment", kEnvironmentRows},
     Groups{"Your context", kContextRows},
-    Groups{"Routing", kRoutingRows},
 };
 
 [[nodiscard]] std::string section_id(pf::Section s) {
@@ -352,9 +348,7 @@ form::Form prefill_form(const pf::Config& cfg, const pn::Prefill* pane, int wind
         }
         for (pf::Section s : g.rows) {
             std::string help;
-            if (s == pf::Section::SmartMode) {
-                if (b) help = tok(pf::tokens_of_bytes(b->smart_mode_bytes));
-            } else if (b) {
+            if (b) {
                 help = tok(pf::section_tokens(*b, s));
             }
             if (!help.empty()) help += " \xc2\xb7 ";
@@ -365,11 +359,6 @@ form::Form prefill_form(const pf::Config& cfg, const pn::Prefill* pane, int wind
                     help += " \xc2\xb7 " + note;
             f.toggle(section_id(s), std::string{section_label(s)}, cfg.sections.has(s), std::move(help));
             locked();
-            // The block needs orchestration and `task`; without them the row changes nothing.
-            if (s == pf::Section::SmartMode && b && lock.empty() && !b->orchestrating)
-                f.lock("Smart Mode is not orchestrating: nothing is sent");
-            else if (s == pf::Section::SmartMode && lock.empty() && !cfg.tools.enabled("task"))
-                f.lock("`task` is off in Wire tools: nothing is sent");
         }
     }
 

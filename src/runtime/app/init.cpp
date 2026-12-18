@@ -263,36 +263,8 @@ std::pair<Model, Cmd> init(const LaunchFlags& flags) {
     // the first turn after a restart already carries it.
     set_reasoning_echoes(settings.reasoning_echo);
 
-    // Smart Mode: the persisted config IS the runtime config — one type, no
-    // mapping. Everything the old rehydration did by hand (three slots × three
-    // fields, then the numeric policy, then a push to the subagent router) is
-    // either already in the struct or done by apply_smart's fan-out.
-    m.d.smart = settings.smart;
-    // Session pin: XIBE_SMART_MODE overrides the persisted master switch
-    // for THIS process (scripted runs, benchmarks, bisecting).
-    // persist_settings skips the field while pinned, so the user's saved
-    // preference survives the session untouched.
-    if (m.env.settings.smart_enabled)
-        m.d.smart.enabled = *m.env.settings.smart_enabled;
-    // `xibe --model X` binds every role interactively too: without this,
-    // compaction routed away from the model the user named (#70).
-    m.d.smart.pinned_model = smart::tuning::model_pinned();
-    // Env overrides for the numeric policy, resolved once here so the
-    // classifier reads a plain int rather than calling getenv() per turn.
-    settings::registry::apply_env(m.d.smart, m.env.settings);
-
-    // Push the rehydrated config down to the subagent router NOW.
-    //
-    // `task` runs on a worker thread with no access to this Model, so the
-    // router keeps its own process-global snapshot (tools::subagent::Config::
-    // smart). main() installs that config before settings are read, with a
-    // DEFAULT-CONSTRUCTED RoleConfig — enabled=false, no slots. Until
-    // something pushes the real one down, every delegation resolves as if
-    // Smart Mode were off, silently ignoring the user's pins.
-    //
-    // Unconditional here: the paths that used to do it were both conditional,
-    // so a user with pins from a previous session whose catalog fetch failed
-    // delegated on the auto-router's pick instead.
+    // Smart Mode removed: keep the role config default-constructed (disabled).
+    m.d.smart = {};
     tools::subagent::set_smart(io, m.d.smart);
     // The provider those pins are scoped to. Without it a pin rehydrated from
     // settings would be honoured under whatever provider happens to be active
@@ -537,8 +509,13 @@ std::pair<Model, Cmd> init(const LaunchFlags& flags) {
     // here moves that probe to a background thread; by the first turn the
     // retriever is warm (or has already cached its Unavailable verdict) and
     // the gate is a cheap snapshot read.
-    cmds.push_back(cmd::io_task_isolated(
-        [](Io io, maya::Sink<Msg>, std::stop_token) { (void)tools::rag_embed_status(io); }));
+    // Freehand (default) has no retrieval surfaces and RAG Off disables
+    // proactive retrieval, so do not dial an embedder on startup there.
+    if (settings.rag.mode != store::RagMode::Off
+        && prefill::detect_profile(prefill::effective_prefill(settings.prefill))
+               != prefill::Profile::Freehand)
+        cmds.push_back(cmd::io_task_isolated(
+            [](Io io, maya::Sink<Msg>, std::stop_token) { (void)tools::rag_embed_status(io); }));
     cmds.push_back(Cmd::task_isolated(
         [](const maya::unlocked& cap, maya::Sink<Msg>, std::stop_token st) { prewarm_workspace_symbols(cap, st); }));
 

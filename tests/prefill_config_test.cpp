@@ -36,14 +36,21 @@ TEST_CASE("every prefill tool-table entry is a native tool") {
     check(stale.empty(), "remove from prefill::kToolTable: " + stale);
 }
 
-// `draft` is built around the lean tool set; the two lists must not drift.
-TEST_CASE("the core group is exactly the lean core") {
+// The lean core tools keep their prefill groups; run_python is the one
+// Minimal-group member of kLeanCore (Freehand's single tool).
+TEST_CASE("the lean core tools keep their prefill groups") {
     for (auto n : tools::plan::kLeanCore)
-        check(pf::group_of(n) == pf::ToolGroup::Core, std::string{n} + " is core");
+        check(pf::group_of(n) == pf::ToolGroup::Core
+                  || pf::group_of(n) == pf::ToolGroup::Minimal,
+              std::string{n} + " is core or minimal");
     std::size_t core = 0;
+    std::size_t minimal = 0;
     for (const auto& e : pf::kToolTable)
         if (e.group == pf::ToolGroup::Core) ++core;
-    check(core == std::size(tools::plan::kLeanCore), "no extra core tools");
+        else if (e.group == pf::ToolGroup::Minimal) ++minimal;
+    check(core + minimal == std::size(tools::plan::kLeanCore),
+          "no extra core or minimal tools");
+    check(minimal == 1, "run_python is the only minimal-group lean core tool");
 }
 
 // The 64 KiB boundaries of verify_identity. Runtime, not static_assert: a

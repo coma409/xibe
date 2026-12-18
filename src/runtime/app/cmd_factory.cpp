@@ -103,36 +103,103 @@ namespace {
 }
 
 // ── FreeHand-style editable context ─────────────────────────────────────
-// In the Freehand profile the conversation history lives in a small,
-// model-editable JSON file next to the thread:
+// In the Freehand profile the whole wire transcript lives in a small,
+// model-editable JSON file under threads/context/ (a subdirectory, so the
+// thread scanner never mistakes it for thread metadata):
 //   {"messages":[{"role":"user"|"assistant","content":"..."}]}
-// Each request sends the messages listed there followed by the current turn's
-// messages. If the model edits the file, the edited version is sent next.
-// A sidecar records the thread message id already folded into the file, so
-// completed turns are appended without duplicating what the model kept.
+// The file covers the complete transcript, current turn included: tool calls
+// and their results are folded into the entries as text. Each request sends
+// exactly the messages listed there; edits the model makes take effect on the
+// next request, mid-turn included. If the file is malformed or absent it is
+// rebuilt from the thread. A .covered sidecar records how many thread messages
+// have already been folded in.
 [[nodiscard]] std::filesystem::path freehand_context_path(const ThreadId& id) {
-    return util::user_threads_dir() / (id.value + ".context.json");
+    namespace fs = std::filesystem;
+    const fs::path root    = util::user_threads_dir();
+    const fs::path dir     = root / "context";
+    const fs::path fresh   = dir / (id.value + ".json");
+    const fs::path legacy  = root / (id.value + ".context.json");
+    std::error_code ec;
+    // One-time move for context files written before they had their own dir.
+    if (!fs::exists(fresh, ec) && fs::exists(legacy, ec)) {
+        fs::create_directories(dir, ec);
+        fs::rename(legacy, fresh, ec);
+        if (!ec) {
+            std::error_code cec;
+            fs::rename(legacy.string() + ".covered", fresh.string() + ".covered", cec);
+        }
+    }
+    return fresh;
 }
 
-void append_flat_history(nlohmann::json& arr, const Message& m) {
+void push_transcript_entry(nlohmann::json& arr, std::string_view role,
+                           std::string content) {
+    if (content.empty()) return;
+    arr.push_back({{"role", std::string{role}}, {"content", std::move(content)}});
+}
+
+void append_full_transcript(nlohmann::json& arr, const Message& m) {
     if (m.smart_routing) return;
-    if (m.role != Role::User && m.role != Role::Assistant) return;
-    if (m.text.empty()) return;
-    arr.push_back({{"role", std::string{to_string(m.role)}}, {"content", m.text}});
+    if (m.role == Role::User) {
+        std::string text = m.attachments.empty()
+                               ? m.text
+                               : attachment::expand(m.text, m.attachments);
+        if (!m.images.empty()) {
+            if (!text.empty()) text += "\n";
+            text += "[image attachment: " + std::to_string(m.images.size()) + "]";
+        }
+        push_transcript_entry(arr, "user", std::move(text));
+        return;
+    }
+    if (m.role != Role::Assistant) return;
+    push_transcript_entry(arr, "assistant", m.text);
+    for (const auto& tc : m.tool_calls) {
+        std::string call = "[tool_call] " + tc.name.value;
+        if (!tc.args.is_null() && !tc.args.empty()) call += "\n" + tc.args.dump();
+        push_transcript_entry(arr, "assistant", std::move(call));
+        if (!tc.is_terminal()) continue;
+        std::string res = "[tool_result] " + tc.name.value;
+        if (tc.is_failed()) res += " (failed)";
+        else if (tc.is_rejected()) res += " (rejected)";
+        res += "\n" + tc.output();
+        push_transcript_entry(arr, "user", std::move(res));
+    }
+}
+
+bool write_text_atomic(const std::filesystem::path& path, const std::string& data) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    if (path.has_parent_path()) fs::create_directories(path.parent_path(), ec);
+    const fs::path tmp = path.string() + ".tmp";
+    {
+        std::ofstream ofs(tmp, std::ios::binary | std::ios::trunc);
+        if (!ofs) return false;
+        ofs.write(data.data(), static_cast<std::streamsize>(data.size()));
+        if (!ofs) return false;
+    }
+    fs::rename(tmp, path, ec);
+    if (ec) {   // Windows rename does not replace an existing target.
+        std::error_code rec;
+        fs::remove(path, rec);
+        fs::rename(tmp, path, ec);
+    }
+    if (ec) { fs::remove(tmp, ec); return false; }
+    return true;
 }
 
 std::vector<Message> build_freehand_wire(const Thread& thread,
-                                         const std::filesystem::path& path) {
+                                         const std::filesystem::path& path,
+                                         int context_max) {
     namespace fs = std::filesystem;
     const auto& msgs = thread.messages;
-    std::size_t boundary = msgs.size();
-    for (std::size_t i = msgs.size(); i-- > 0;) {
-        if (msgs[i].typed_by_user()) { boundary = i; break; }
-    }
+    const std::size_t boundary = msgs.size();
 
     nlohmann::json arr = nlohmann::json::array();
     bool loaded = false;
+    bool file_existed = false;
     {
+        std::error_code fec;
+        file_existed = fs::is_regular_file(path, fec);
         std::ifstream ifs(path, std::ios::binary);
         if (ifs) {
             try {
@@ -170,16 +237,16 @@ std::vector<Message> build_freehand_wire(const Thread& thread,
         }
     }
 
-    if (!loaded) {
-        arr = nlohmann::json::array();
-        for (std::size_t i = 0; i < boundary; ++i) append_flat_history(arr, msgs[i]);
-    } else {
-        // The sidecar is how many leading thread messages are already folded
-        // into the file. A missing/unreadable sidecar assumes the file covers
-        // the current history (no duplicate append); 0 (written on the first
-        // turn, when there was no history) makes the next turn append it.
+    bool rewritten = false;
+    std::string note;
+    if (loaded) {
+        // The sidecar is: line 1 = how many leading thread messages were
+        // folded in; line 2 = the id of the last folded message. A shrink or
+        // a different id means the thread history was rewound/rewritten, so
+        // the file is rebuilt from the thread instead of carrying stale text.
         std::size_t from = boundary;
         bool have_covered = false;
+        std::string covered_id;
         {
             std::ifstream ifs(path.string() + ".covered", std::ios::binary);
             std::string line;
@@ -190,34 +257,88 @@ std::vector<Message> build_freehand_wire(const Thread& thread,
                     from = static_cast<std::size_t>(v);
                     have_covered = true;
                 }
+                std::getline(ifs, covered_id);
             }
         }
-        if (!have_covered || from > boundary) from = boundary;
-        for (std::size_t i = from; i < boundary; ++i) append_flat_history(arr, msgs[i]);
+        if (have_covered && from > boundary) {
+            rewritten = true;
+            note = "The conversation history was rewound; the context file was rebuilt from the thread transcript.";
+        } else if (have_covered && from > 0 && !covered_id.empty()
+                   && boundary >= from && msgs[from - 1].id.value != covered_id) {
+            rewritten = true;
+            note = "The conversation history changed; the context file was rebuilt from the thread transcript.";
+        }
+        if (!rewritten) {
+            if (!have_covered) from = boundary;
+            for (std::size_t i = std::min(from, boundary); i < boundary; ++i)
+                append_full_transcript(arr, msgs[i]);
+        }
+    }
+    if (!loaded || rewritten) {
+        arr = nlohmann::json::array();
+        for (const auto& m : msgs) append_full_transcript(arr, m);
+        if (file_existed && !loaded)
+            note = "Your editable context file was not valid JSON (or had invalid entries); "
+                   "the framework rebuilt it from the thread transcript and your invalid edit was discarded.";
+        if (!note.empty())
+            arr.push_back({{"role", "user"}, {"content", "[harness] " + note}});
     }
 
+    write_text_atomic(path, nlohmann::json{{"messages", arr}}.dump(2) + "\n");
     {
-        std::error_code ec;
-        if (path.has_parent_path()) fs::create_directories(path.parent_path(), ec);
-        std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
-        if (ofs) ofs << nlohmann::json{{"messages", arr}}.dump(2) << '\n';
-    }
-    {
-        std::ofstream ofs(path.string() + ".covered", std::ios::binary | std::ios::trunc);
-        if (ofs) ofs << boundary;
+        std::string side = std::to_string(boundary);
+        if (boundary > 0) side += "\n" + msgs[boundary - 1].id.value;
+        write_text_atomic(path.string() + ".covered", side);
     }
 
     std::vector<Message> out;
-    out.reserve(arr.size() + (msgs.size() - boundary));
+    out.reserve(arr.size() + 2);
     for (const auto& e : arr) {
+        const Role role = e["role"].get<std::string>() == "user" ? Role::User : Role::Assistant;
+        std::string text = e["content"].get<std::string>();
+        if (text.empty()) continue;
+        if (!out.empty() && out.back().role == role) {
+            out.back().text += "\n\n";
+            out.back().text += text;
+            continue;
+        }
         Message m;
-        m.role = e["role"].get<std::string>() == "user" ? Role::User : Role::Assistant;
-        m.text = e["content"].get<std::string>();
+        m.role = role;
+        m.text = std::move(text);
         out.push_back(std::move(m));
     }
     while (!out.empty() && out.front().role == Role::Assistant)
         out.erase(out.begin());
-    for (std::size_t i = boundary; i < msgs.size(); ++i) out.push_back(msgs[i]);
+    // Keep the current turn's attached images (the text transcript cannot
+    // carry bytes): attach them to the latest user message still present.
+    for (auto it = msgs.rbegin(); it != msgs.rend(); ++it) {
+        if (it->role == Role::User && !it->images.empty()) {
+            for (auto oit = out.rbegin(); oit != out.rend(); ++oit)
+                if (oit->role == Role::User) { oit->images = it->images; break; }
+            break;
+        }
+    }
+    // Per-request context status line (wire-only, not persisted in the file):
+    // gives the model the same visibility FreeHand's status line does, so it
+    // knows when to trim its editable context.
+    std::size_t bytes = 0;
+    for (const auto& m : out) bytes += m.text.size() + m.images.size() * 1500u;
+    const long long est = static_cast<long long>(bytes / 3.5);
+    std::string status = "[context] ~" + std::to_string(est) + " tokens";
+    if (context_max > 0) {
+        const long long pct = est * 100 / context_max;
+        status += " / " + std::to_string(context_max) + " window (" + std::to_string(pct) + "%)";
+    }
+    status += " · edit " + path.string() + " to trim history or tool output";
+    if (out.empty() || out.back().role != Role::User) {
+        Message m;
+        m.role = Role::User;
+        m.text = status;
+        out.push_back(std::move(m));
+    } else {
+        out.back().text += "\n\n";
+        out.back().text += status;
+    }
     return out;
 }
 
@@ -1460,18 +1581,6 @@ Cmd launch_stream(Model& m) {
     // the same text, and a stamp that moved would rewrite history on the wire.
     // Stamped in both the live thread (persisted) and the snapshot the worker
     // builds this request from.
-    if (!compacting && prefill::sends_smart_mode(
-            prefill::effective_prefill(m.d.persisted.prefill), orchestrate)) {
-        auto stamp = [&](std::vector<Message>& msgs) {
-            for (auto it = msgs.rbegin(); it != msgs.rend(); ++it)
-                if (it->typed_by_user()) {
-                    if (!it->turn_tier) it->turn_tier = turn_complexity;
-                    return;
-                }
-        };
-        stamp(m.d.current.messages);
-        stamp(thread_snapshot.messages);
-    }
 
     // Record what this turn will ACTUALLY be dispatched on, so the assistant
     // header can name its true author instead of the picker selection (which
@@ -1852,7 +1961,7 @@ Cmd launch_stream(Model& m) {
             // tool loaded before it, taking it off the wire mid-task.
             loaded_tools = std::move(in.loaded_tools);
             if (freehand) {
-                req.messages = build_freehand_wire(thread, freehand_ctx);
+                req.messages = build_freehand_wire(thread, freehand_ctx, context_max);
             } else {
                 req.messages = wire_messages_for_impl(std::move(thread));
             }
@@ -1992,24 +2101,6 @@ Cmd launch_stream(Model& m) {
             if (in.retrieval_notice && !freehand)
                 req.system_prompt += retrieved_context::kNotice;
         }
-        // Layer 3a (orchestration): teach the Strategic model to keep the
-        // thinking and DELEGATE mechanical work to subagents — the
-        // orchestrator-workers pattern. Only on the main turn (never on the
-        // text-only compaction pass).
-        // Skipped when `task` is not on the wire: the block delegates with it.
-        // The plan's reach decides too: the capability gate can withhold
-        // every tool the config enables.
-        if (!compacting && prefill::sends_smart_mode(in.prefill, orchestrate, reach)) {
-            req.system_prompt += prefill::smart_mode_block();
-            // Each orchestrated turn's size note, on the user message that
-            // opened it, and only next to the block that explains it. Stored
-            // per message, so these are the same bytes on every request and
-            // the cached prefix is never rewritten.
-            for (auto& wm : req.messages)
-                if (wm.turn_tier && wm.role == Role::User)
-                    wm.text += prefill::smart_mode_turn_note(*wm.turn_tier);
-        }
-
         // Stamp every stream event with this launch's identity; the reducer
         // (stream_update) drops any whose seq is not the live request's.
         // That check is the guarantee: it runs where the state lives.

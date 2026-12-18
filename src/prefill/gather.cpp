@@ -11,6 +11,7 @@
 
 #include <maya/runtime.hpp>
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -148,6 +149,29 @@ Inputs gather(Io io, SectionSet on) {
     return in;
 }
 
+[[nodiscard]] std::string guidance_stamp() {
+    std::uint64_t h = 1469598103934665603ull;
+    auto feed = [&](std::string_view s) {
+        for (unsigned char c : s) { h ^= c; h *= 1099511628211ull; }
+    };
+    const auto gp = resolve_global_agents_md(&read_memory_cached);
+    if (!gp.empty()) {
+        const auto u8 = gp.u8string();
+        feed(std::string_view{reinterpret_cast<const char*>(u8.data()), u8.size()});
+        std::error_code ec;
+        const auto sz = std::filesystem::file_size(gp, ec);
+        feed(ec ? std::string{"-"} : std::to_string(sz));
+        const auto mt = std::filesystem::last_write_time(gp, ec);
+        if (!ec)
+            feed(std::to_string(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                    mt.time_since_epoch()).count()));
+    }
+    static constexpr char kHex[] = "0123456789abcdef";
+    std::string out(16, '0');
+    for (int i = 15; i >= 0; --i) { out[static_cast<std::size_t>(i)] = kHex[h & 0xF]; h >>= 4; }
+    return out;
+}
+
 Inputs gather_pinned(Io io, SectionSet on, std::string_view pin_key) {
     if (pin_key.empty()) return gather(io, on);
     struct Pinned {
@@ -159,6 +183,8 @@ Inputs gather_pinned(Io io, SectionSet on, std::string_view pin_key) {
     static maya::snapshot<Pins> pins;
 
     std::string key{pin_key};
+    key += "#";
+    key += guidance_stamp();
     {
         const auto p = pins.load();
         if (auto it = p->find(key); it != p->end() && it->second.on == on) return it->second.in;

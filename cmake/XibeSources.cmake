@@ -33,6 +33,7 @@ set(XIBE_IO_SOURCES
     src/io/cred_crypt.cpp
     src/io/keystore.cpp
     src/io/persistence.cpp
+    src/io/memory_link.cpp
     src/io/shared_file.cpp
     src/io/blob_store.cpp
     src/io/thread_log.cpp
@@ -223,6 +224,7 @@ set(XIBE_TOOL_SOURCES
 # Everything except the entry point — so tests can link the same runtime
 # without fighting main().
 set(XIBE_RUNTIME_NOMAIN_SOURCES
+    src/runtime/memory_link_cli.cpp
     src/runtime/composer_attachment.cpp
     src/runtime/library.cpp
     src/runtime/slash.cpp
@@ -242,7 +244,6 @@ set(XIBE_RUNTIME_NOMAIN_SOURCES
     src/runtime/app/update/composer.cpp
     src/runtime/app/update/stream.cpp
     src/runtime/app/update/stream_preview.cpp
-    src/runtime/app/update/smart_mode.cpp
     src/runtime/app/update/web_search.cpp
     src/runtime/app/update/paste_settings.cpp
     src/runtime/app/update/skills_settings.cpp
@@ -279,7 +280,6 @@ set(XIBE_RUNTIME_NOMAIN_SOURCES
     src/runtime/paste_cli.cpp
     src/runtime/prompt_cli.cpp
     src/runtime/run_stream_json.cpp
-    src/runtime/panel/smart_form.cpp
     src/runtime/panel/web_search_form.cpp
     src/runtime/panel/plugin_form.cpp
     src/runtime/app/update/fork.cpp
@@ -335,7 +335,6 @@ set(XIBE_RUNTIME_NOMAIN_SOURCES
     src/runtime/view/panels/palette.cpp
     src/runtime/view/panels/mention.cpp
     src/runtime/view/panels/symbol.cpp
-    src/runtime/view/panels/smart_mode.cpp
     src/runtime/view/panels/web_search.cpp
     src/runtime/view/panels/paste_settings.cpp
     src/runtime/view/panels/skills_settings.cpp
@@ -362,4 +361,3 @@ set(XIBE_RUNTIME_SOURCES
     src/runtime/main.cpp
     ${XIBE_RUNTIME_NOMAIN_SOURCES}
 )
-

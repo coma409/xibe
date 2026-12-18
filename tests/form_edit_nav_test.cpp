@@ -17,7 +17,6 @@
 #include "xibe/runtime/app/deps.hpp"
 #include "xibe/runtime/app/update.hpp"
 #include "xibe/runtime/panel/form_keys.hpp"
-#include "xibe/runtime/panel/smart_form.hpp"
 #include "xibe/runtime/view/view.hpp"
 #include "xibe/runtime/panel/rag.hpp"
 #include "xibe/store/store.hpp"
@@ -66,29 +65,7 @@ int main() {
     });
 
     Model m;
-    m = step(std::move(m), Msg{OpenSmartMode{}}, "open smart mode");
-    render_once(m, "smart mode open");
-
-    // Enter on the focused field (the master toggle row).
-    auto* o = m.ui.panel.get<pn::SmartMode>();
-    if (!o) { std::fprintf(stderr, "no smart pane!\n"); return 1; }
     using K = maya::SpecialKey;
-    if (auto act = form::keys::translate(o->form, maya::KeyEvent{K::Enter}))
-        m = step(std::move(m), Msg{SmartModeKey{*act}}, "enter on focused field");
-    render_once(m, "after enter");
-
-    // Walk every row, pressing Enter on each, rendering after each.
-    for (int i = 0; i < 12; ++i) {
-        auto* s = m.ui.panel.get<pn::SmartMode>();
-        if (!s) break;
-        if (auto down = form::keys::translate(s->form, maya::KeyEvent{K::Down}))
-            m = step(std::move(m), Msg{SmartModeKey{*down}}, "down");
-        s = m.ui.panel.get<pn::SmartMode>();
-        if (!s) break;
-        if (auto enter = form::keys::translate(s->form, maya::KeyEvent{K::Enter}))
-            m = step(std::move(m), Msg{SmartModeKey{*enter}}, "enter");
-        render_once(m, "after enter walk");
-    }
 
     // ── Rag pane: Enter opens the mode dropdown / edits text fields ───
     m = step(std::move(m), Msg{OpenRag{}}, "open rag");

@@ -172,14 +172,6 @@ struct ThreadList      : pick::OpenAt, WithFrom {
 // the env-pin lock and the picker hand-off all come from the shared form
 // layer, so this pane behaves identically to Retrieval and to every future
 // config surface — and an out-of-range cursor is not representable.
-struct SmartMode : WithFrom {
-    xibe::form::Form form;
-    // Show the advanced routing-policy rows (^A). View state, not config — it
-    // dies with the overlay and is not persisted. Held HERE because every
-    // rebuild (a slot assignment reopens the pane) must preserve it, or the
-    // rows would vanish the moment the user pinned a model.
-    bool advanced = false;
-};
 // Settings → Web Search. Carries its FORM, like Smart Mode: rows, cursor,
 // the env lock and text editing all come from the shared form layer. The
 // rows are the settings registry's web_search.* rows, so this pane holds no
@@ -313,7 +305,7 @@ struct Agents : WithFrom {
 
 using Variant = std::variant<
     None,
-    Models, Providers, ThreadList, SmartMode, WebSearch, PasteSettings, Prefill,
+    Models, Providers, ThreadList, WebSearch, PasteSettings, Prefill,
     Palette, Mention, Symbol,
     CodeBlocks, CodeBlockResult, ToolOutput, Checkpoints,
     Rag, SettingsList, PluginEdit, Appearance, Sandbox, SandboxList, Fork,
@@ -551,7 +543,6 @@ enum class Kind {
     Models,
     Providers,
     ThreadList,
-    SmartMode,
     WebSearch,
     PasteSettings,
     Prefill,
@@ -571,7 +562,6 @@ enum class Kind {
         Kind operator()(const Models&)     const { return Kind::Models; }
         Kind operator()(const Providers&)  const { return Kind::Providers; }
         Kind operator()(const ThreadList&)      const { return Kind::ThreadList; }
-        Kind operator()(const SmartMode&)       const { return Kind::SmartMode; }
         Kind operator()(const WebSearch&)       const { return Kind::WebSearch; }
         Kind operator()(const PasteSettings&)   const { return Kind::PasteSettings; }
         Kind operator()(const Prefill&)         const { return Kind::Prefill; }

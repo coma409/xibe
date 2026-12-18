@@ -272,7 +272,6 @@ void fuzz_stub_deps() {
 // The form of whatever settings pane is on top, if any.
 const Form* open_form(const Model& m) {
     if (auto* o = m.ui.panel.get<pn::Rag>())         return &o->embed.form;
-    if (auto* o = m.ui.panel.get<pn::SmartMode>())   return &o->form;
     if (auto* o = m.ui.panel.get<pn::WebSearch>())   return &o->form;
     if (auto* o = m.ui.panel.get<pn::Appearance>())  return &o->pane.form;
     if (auto* o = m.ui.panel.get<pn::Sandbox>())     return &o->pane.form;
@@ -288,7 +287,7 @@ TEST_CASE("form fuzz: random keys through every real settings pane") {
     const char* env = std::getenv("FORM_FUZZ_SESSIONS");
     const int sessions = env ? std::max(1, std::atoi(env) / 20) : 150;
     const std::vector<Msg> opens = {
-        Msg{OpenAppearance{}}, Msg{OpenSandbox{}}, Msg{OpenSmartMode{}},
+        Msg{OpenAppearance{}}, Msg{OpenSandbox{}},
         Msg{OpenRag{}},        Msg{OpenWebSearch{}},
         Msg{OpenSettingsList{settings::Category::General}},
     };

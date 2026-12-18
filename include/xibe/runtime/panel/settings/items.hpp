@@ -39,7 +39,6 @@ enum class Action : std::uint8_t {
     // half-updated the way a case list can.
     OpenRag,       // General: open the RAG mode picker
     OpenAppearance,// General: open the Appearance pane (theme, density, motion)
-    OpenSmart,     // General: open Smart Mode config
     OpenSandbox,   // General: open the Sandbox pane (walls, syscalls, limits)
     OpenWebSearch, // General: open Web Search (web_search policy and services)
     OpenPaste,     // General: open Paste (how Ctrl+V reads the clipboard)

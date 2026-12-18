@@ -38,7 +38,7 @@ enum class Section : std::uint8_t {
     ContextEconomy, BigCodebases, InHouseLanguages,
     ConversationMemory, ToolRules, DoingWork, OutputRules,
     Environment, SandboxStanza, ShellNotes, MemoryTools,
-    AgentsMd, ClaudeMd, LearnedMemory, Skills, SmartMode,
+    AgentsMd, ClaudeMd, LearnedMemory, Skills,
 };
 
 // Native tools by capability. A native tool missing from kToolTable is Other.
@@ -63,7 +63,7 @@ inline constexpr std::array kSections{
     Section::ConversationMemory, Section::ToolRules, Section::DoingWork,
     Section::OutputRules, Section::Environment, Section::SandboxStanza,
     Section::ShellNotes, Section::MemoryTools, Section::AgentsMd,
-    Section::ClaudeMd, Section::LearnedMemory, Section::Skills, Section::SmartMode,
+    Section::ClaudeMd, Section::LearnedMemory, Section::Skills,
 };
 inline constexpr std::array kToolGroups{
     ToolGroup::Core, ToolGroup::FsOps, ToolGroup::CodeIntel, ToolGroup::Refactor,
@@ -73,7 +73,7 @@ inline constexpr std::array kToolGroups{
 };
 static_assert(std::to_underlying(Profile::Custom) + 1u == kProfiles.size());
 static_assert(std::to_underlying(Identity::Custom) + 1u == kIdentities.size());
-static_assert(std::to_underlying(Section::SmartMode) + 1u == kSections.size());
+static_assert(std::to_underlying(Section::Skills) + 1u == kSections.size());
 static_assert(std::to_underlying(ToolGroup::Other) + 1u == kToolGroups.size());
 
 // A set of enumerators of E: one bool per enumerator. Every value is a valid
@@ -298,7 +298,7 @@ inline constexpr SectionSet kBuildSections =
     kRefineSections | SectionSet{Section::BigCodebases, Section::InHouseLanguages};
 inline constexpr SectionSet kXibeSections =
     kBuildSections | SectionSet{Section::MemoryTools, Section::LearnedMemory,
-                                Section::Skills, Section::SmartMode};
+                                Section::Skills};
 inline constexpr SectionSet kLocalSections{
     Section::ConversationMemory, Section::ToolRules, Section::DoingWork,
     Section::OutputRules, Section::Environment, Section::AgentsMd, Section::ClaudeMd,
@@ -451,7 +451,6 @@ inline constexpr Reach kReachEverything{ToolSelection{detail::kAllTools}, true, 
         case Section::ClaudeMd:           return "memory";
         case Section::LearnedMemory:      return "learned-memory";
         case Section::Skills:             return "skills";
-        case Section::SmartMode:          return "smart-mode";
     }
     std::terminate();
 }

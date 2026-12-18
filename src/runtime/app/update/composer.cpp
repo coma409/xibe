@@ -997,11 +997,21 @@ Cmd composer_update(Model& m, msg::ComposerMsg cm) {
             if (arriving) {
                 // It becomes a chip the next pieces grow. If they never come,
                 // the stall check says so.
-                e.path_checked = true;
-                Cmd pasted = composer_update(m, std::move(e));
-                return Cmd::batch(std::move(pasted),
-                                  Cmd::after(std::chrono::milliseconds{2500},
-                                             Msg{ArmoredPasteStall{++m.ui.armored_paste_gen}}));
+                begin_edit(m.ui.composer);
+                Attachment att;
+                att.kind       = Attachment::Kind::Paste;
+                att.line_count = 1;
+                att.byte_count = e.text.size();
+                att.body.set_bytes(std::move(e.text));
+                const std::size_t idx = cs.attachments.size();
+                cs.attachments.push_back(std::move(att));
+                const std::string placeholder = attachment::make_placeholder(idx);
+                const auto at = static_cast<std::size_t>(
+                    std::clamp(cs.cursor, 0, static_cast<int>(cs.text.size())));
+                cs.text.insert(at, placeholder);
+                cs.cursor = static_cast<int>(at + placeholder.size());
+                return Cmd::after(std::chrono::milliseconds{2500},
+                                  Msg{ArmoredPasteStall{++m.ui.armored_paste_gen}});
             }
             if (!e.path_checked && m.d.persisted.paste.decode_text && has_armored(e.text)) {
                 std::string why;

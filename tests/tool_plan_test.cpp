@@ -302,7 +302,7 @@ namespace {
 std::vector<ToolDef> real_natives() {
     std::vector<ToolDef> c;
     for (const char* n : {"read", "write", "edit", "apply_patch", "shell", "grep", "glob",
-                          "list_dir", "test", "git_diff", "git_commit", "web_fetch",
+                          "list_dir", "run_python", "test", "git_diff", "git_commit", "web_fetch",
                           "search_structural", "repo_map", "todo", "remember"})
         c.push_back(native(n));
     return c;

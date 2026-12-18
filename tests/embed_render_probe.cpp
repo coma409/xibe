@@ -14,32 +14,14 @@
 
 #include "xibe/runtime/panel/form_keys.hpp"
 #include "xibe/runtime/panel/rag.hpp"
-#include "xibe/runtime/panel/smart_form.hpp"
 #include "xibe/runtime/view/form_panel.hpp"
 #include "xibe/runtime/view/palette.hpp"
 
 int main(int argc, char** argv) {
     namespace eb = xibe::rag::embed;
     namespace rs = xibe::rag_settings;
-    namespace sf = xibe::smart_form;
 
     const std::string arg = argc > 1 ? argv[1] : "";
-
-    // Smart Mode, for eyeballing the shared form layer on a second pane.
-    // --smart-advanced also shows the routing-policy rows (^A in the app).
-    if (arg == "--smart" || arg == "--smart-advanced") {
-        sf::Inputs in;
-        in.enabled        = true;
-        in.strategic      = {"Claude Opus 4.5", true};
-        in.implementation = {"Claude Sonnet 4.5", false};
-        in.utility        = {"Claude Haiku 4.5", false};
-        in.advanced       = (arg == "--smart-advanced");
-        auto f = sf::build_form(in);
-        const auto out = maya::render_to_string_ansi(
-            maya::Panel{xibe::ui::form_config(f, xibe::ui::success)}.build(), 84);
-        std::printf("%s\n", out.c_str());
-        return 0;
-    }
 
     const bool open_menu = (arg == "--menu");
     const bool show_auto = (arg == "--auto");

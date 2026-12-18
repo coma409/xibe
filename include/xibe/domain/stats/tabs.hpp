@@ -25,7 +25,6 @@ namespace xibe::stats {
 enum class Tab : std::uint8_t {
     Session,
     Models,
-    Smart,
     Tokens,
     Cache,
     Tools,
@@ -51,7 +50,6 @@ struct TabDesc {
 namespace sections {
 extern const std::array<Section, 4> session;
 extern const std::array<Section, 2> models;
-extern const std::array<Section, 3> smart;
 extern const std::array<Section, 2> tokens;
 extern const std::array<Section, 3> cache;
 extern const std::array<Section, 4> tools;
@@ -61,16 +59,13 @@ extern const std::array<Section, 2> context;
 extern const std::array<Section, 1> retrieval;
 }  // namespace sections
 
-inline constexpr std::array<TabDesc, 10> kTabs{{
+inline constexpr std::array<TabDesc, 9> kTabs{{
     {Tab::Session,  "Session",   "what this thread actually did",
      sections::session,
      [](const Facts&) { return true; }},
     {Tab::Models,   "Models",    "which model served each turn",
      sections::models,
      [](const Facts& f) { return !f.models.by_model.empty(); }},
-    {Tab::Smart,    "Smart",     "is routing sending work to cheaper models",
-     sections::smart,
-     [](const Facts& f) { return f.smart.routed > 0; }},
     {Tab::Tokens,   "Tokens",    "what this thread cost in tokens",
      sections::tokens,
      [](const Facts& f) { return f.session.measured_turns > 0; }},

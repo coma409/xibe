@@ -36,7 +36,6 @@
 #include "xibe/tool/tool_plan.hpp"  // CycleToolLoading (#98)
 #include "xibe/tool/util/sandbox.hpp"  // profile toast: sandbox still applies
 #include "xibe/workspace/checkpoint.hpp"
-#include "xibe/runtime/panel/smart_form.hpp"
 #include "xibe/runtime/app/settings_cache.hpp"
 #include "xibe/runtime/view/helpers.hpp"
 #include "xibe/runtime/panel/agents.hpp"   // Quit's background-agent guard
@@ -46,53 +45,6 @@ namespace pn = xibe::ui::panel;
 namespace xibe::app::detail {
 
 using maya::overload;
-
-// Resolve the three role slots for DISPLAY and build the pane.
-//
-// Resolution is provider-scoped like the wire path, so a pin made under
-// another provider shows the auto-fill that will really serve the turn rather
-// than a model this endpoint cannot stream. That lookup needs the catalogue,
-// which is why it lives here and not in smart_form.cpp — that file stays pure.
-//
-// Shared with picker.cpp, which reopens the pane after a slot assignment: one
-// builder means the reopened pane cannot differ from the original.
-form::Form build_smart_form(const Model& m, bool advanced) {
-    const auto& sm = m.d.smart;
-    const std::string parent = m.d.model_id.value;
-
-    auto slot = [&](smart::ModelRole role) {
-        auto rp = smart::resolve_role(role, parent, m.d.effort,
-                                      m.d.available_models, sm,
-                                      active_provider_id(m));
-        std::string label = ui::pretty_model_label(rp.model);
-        smart_form::SlotView v;
-        v.label  = label.empty() ? rp.model : label;
-        v.pinned = sm.enabled && sm.slot(role).set;
-        return v;
-    };
-
-    smart_form::Inputs in;
-    in.enabled = sm.enabled;
-    // An env pin is a LOCK, not a late refusal: the row renders read-only and
-    // names the variable, instead of looking live and toasting on Enter.
-    if (m.env.settings.smart_enabled)
-        in.enabled_lock = "env: XIBE_SMART_MODE";
-    in.strategic      = slot(smart::ModelRole::Strategic);
-    in.implementation = slot(smart::ModelRole::Implementation);
-    in.utility        = slot(smart::ModelRole::Utility);
-    in.spent_usd      = m.s.smart_spent_usd;
-    in.saved_usd      = m.s.smart_saved_usd;
-    in.priced_turns   = m.s.smart_priced_turns;
-    in.handed_up      = m.s.smart_handed_up;
-
-    // The advanced rows are projected straight from the persisted config by
-    // the settings registry — value, range, label, help, env lock and
-    // provenance all come from the row. Nothing to mirror here.
-    in.advanced = advanced;
-    in.smart = m.d.smart;
-    in.env = m.env.settings;
-    return smart_form::build_form(in);
-}
 
 int resolved_context_max(const Model& m, std::string_view provider_id) {
     // The window the provider advertised for THIS model, if the catalog
@@ -1277,16 +1229,6 @@ void ascend(Model& m) {
         else
             rows = static_cast<int>(settings::items_for(m, s->concern).size());
         s->index = rows <= 0 ? 0 : std::clamp(s->index, 0, rows - 1);
-    } else if (auto* sm = m.ui.panel.get<pn::SmartMode>()) {
-        // The form snapshot may predate a config change made in the child
-        // (a fused-picker slot assignment writes smart config). Rebuild from
-        // the live model — the same builder every (re)open uses — keeping
-        // only view state: the cursor and the advanced toggle.
-        const int cur = sm->form.cursor;
-        auto f = build_smart_form(m, sm->advanced);
-        f.cursor = std::clamp(cur, 0,
-                              static_cast<int>(f.fields.size()) - 1);
-        sm->form = std::move(f);
     }
 }
 
