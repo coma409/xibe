@@ -28,6 +28,7 @@ FOLD_NOARGS(streaming_markdown_lifetime_test)
 FOLD_NOARGS(test_ghost_caret_runtime)   // PTY-driven (openpty) — POSIX only
 #endif
 FOLD_NOARGS(toolset_e2e_test)
+FOLD_NOARGS(cjk_encoding_test)
 FOLD_NOARGS(subagent_report_test)
 FOLD_NOARGS(agent_jobs_test)
 FOLD_NOARGS(plugin_disabled_tools_test)

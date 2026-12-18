@@ -619,6 +619,20 @@ constexpr int kMaxDepth = 8;
 // thing that makes a wall quietly stop working.
 constexpr std::size_t kMaxEntries = 20000;
 
+// Wall-clock budget for the same walk, in milliseconds. The entry cap alone is
+// not a time bound: 20,000 entries in a profile directory (spread over many
+// directories) can take seconds. The budget is checked on a coarse cadence;
+// hitting it truncates the snapshot exactly like the entry cap does.
+// XIBE_HANDOFF_BUDGET_MS (legacy AGENTTY_HANDOFF_BUDGET_MS) overrides it;
+// 0 disables the budget.
+constexpr long kDefaultBudgetMs = 250;
+
+// Entries examined in ONE directory before the listing stops. On Windows every
+// entry costs a stat, so a single huge directory could block for seconds with
+// no place to check the clock. Past the ceiling the listing is returned marked
+// `truncated` -- partial, never cached -- and the snapshot reports truncation.
+constexpr std::size_t kMaxDirEntries = 256;
+
 // What the walk needs from one directory. Everything in it depends only on
 // the entry names and their paths, so it stays valid while the dir's mtime
 // does (adding, removing or renaming an entry bumps it). Trusted files are
@@ -634,6 +648,9 @@ struct Listing {
     fs::file_time_type mtime{};
     std::size_t entries = 0;
     bool has_cmake_cache = false;
+    // The listing stopped at kMaxDirEntries: this directory holds more entries
+    // than were examined. Callers treat it like a truncated walk.
+    bool truncated = false;
     // HEAD (a file), objects/ and refs/ directly inside: git's own test for a
     // git dir, so a bare repository under any name is one (iter.ca, "buried
     // bare repos"). Only meaningful for a dir not named .git.
@@ -727,6 +744,11 @@ ListingPtr list_dir(ListingWalk& walk, const fs::path& dir) {
     while (it != fs::directory_iterator{}) {
         const fs::directory_entry& e = *it;
         ++l->entries;
+        // Per-directory ceiling: partial result, never cached.
+        if (l->entries > kMaxDirEntries) {
+            l->truncated = true;
+            break;
+        }
         std::error_code tec;
         if (e.is_directory(tec)) {
             const fs::path& p = e.path();
@@ -757,7 +779,9 @@ ListingPtr list_dir(ListingWalk& walk, const fs::path& dir) {
         for (auto& s : l->dirs)
             if (s.name != "hooks" && s.name != "info") s.noise = true;
     auto frozen = maya::shared<Listing>::make(std::move(built));
-    if (fs::file_time_type::clock::now() - mtime >= kRacyWindow)
+    // A truncated listing is partial by construction: caching it would make
+    // the next walk believe those 256 entries are all there is.
+    if (!frozen->truncated && fs::file_time_type::clock::now() - mtime >= kRacyWindow)
         walk.fresh.insert_or_assign(std::move(key), frozen);
     return frozen;
 }
@@ -1115,11 +1139,16 @@ struct ShallowHit { fs::path path; bool link = false; bool bare = false; };
 // rules, plus every git-shaped dir (a bare repo under any name). The snapshot
 // and review() both find git dirs through this, so the dirs one anchors and
 // the other compares cannot drift apart.
-[[nodiscard]] std::vector<ShallowHit> shallow_scan(ListingWalk& walk, const fs::path& base) {
+[[nodiscard]] std::vector<ShallowHit> shallow_scan(
+        ListingWalk& walk, const fs::path& base,
+        std::chrono::steady_clock::time_point deadline =
+            std::chrono::steady_clock::time_point::max()) {
     std::vector<ShallowHit> out;
     std::vector<std::pair<fs::path, int>> stack{{base, 0}};
     std::size_t seen = 0;
     while (!stack.empty() && seen <= kMaxEntries) {
+        if (std::chrono::steady_clock::now() >= deadline)
+            break;
         auto [dir, depth] = std::move(stack.back());
         stack.pop_back();
         const auto lp = list_dir(walk, dir);
@@ -1195,6 +1224,24 @@ TrustedSnapshot snapshot_trusted(std::string_view root) {
     std::size_t seen = 0;
     bool truncated = false;
     std::unordered_set<std::string> already;
+
+    // Wall-clock budget for the walk below (see kDefaultBudgetMs). A profile
+    // directory can hold enough directories to make the entry cap unreachable
+    // in acceptable time; hitting the budget is reported like hitting the cap.
+    const long budget_ms = []() -> long {
+        for (const char* name : {"XIBE_HANDOFF_BUDGET_MS", "AGENTTY_HANDOFF_BUDGET_MS"}) {
+            if (const char* e = std::getenv(name); e && e[0]) {
+                char* end = nullptr;
+                const long v = std::strtol(e, &end, 10);
+                if (end != e && v >= 0) return v;
+            }
+        }
+        return kDefaultBudgetMs;
+    }();
+    const auto walk_started = std::chrono::steady_clock::now();
+    const auto walk_deadline =
+        walk_started + std::chrono::milliseconds{budget_ms > 0 ? budget_ms : 0};
+    bool over_budget = false;
 
     // Remember the directories we walked, so review() can re-scan them and
     // notice a trusted file that did not exist at snapshot time.
@@ -1283,7 +1330,7 @@ TrustedSnapshot snapshot_trusted(std::string_view root) {
             if (fs::is_directory(p, hec) && !fs::is_symlink(fs::symlink_status(p, hec)))
                 targets.push_back(std::move(p));
         }
-        for (auto& h : shallow_scan(walk, base)) {
+        for (auto& h : shallow_scan(walk, base, walk_deadline)) {
             if ((h.bare || h.path.filename() == ".git") && !h.link) {
                 snap.git_dirs.push_back(h.path.string());
                 submodule_git_dirs(h.path, snap.git_dirs);
@@ -1319,15 +1366,27 @@ TrustedSnapshot snapshot_trusted(std::string_view root) {
                     && it->path().extension() != ".sample")
                     record(it->path().string(), sandbox_cfg::TrustKind::GitHook);
         }
-        // Uncapped. Pruning .git/objects and friends is what keeps it cheap.
+        // Uncapped by COUNT (pruning .git/objects and friends keeps it cheap)
+        // but not by TIME: the priority pass shares the same budget.
+        bool priority_out_of_budget = false;
         for (const auto& t : targets) {
+            if (budget_ms > 0 && std::chrono::steady_clock::now() >= walk_deadline) {
+                priority_out_of_budget = true;
+                break;
+            }
             std::vector<fs::path> st{t};
             while (!st.empty()) {
+                if (budget_ms > 0
+                    && std::chrono::steady_clock::now() >= walk_deadline) {
+                    priority_out_of_budget = true;
+                    break;
+                }
                 const fs::path d = std::move(st.back());
                 st.pop_back();
                 const auto lp = list_dir(walk, d);
                 if (!lp) continue;
                 const Listing* l = &**lp;
+                if (l->truncated) truncated = true;
                 for (const auto& f : l->trusted) record(f.path, f.kind);
                 for (const auto& s : l->dirs) {
                     if (s.noise) continue;
@@ -1336,6 +1395,16 @@ TrustedSnapshot snapshot_trusted(std::string_view root) {
                     if (!s.link) st.push_back(std::move(p));
                 }
             }
+            if (priority_out_of_budget) break;
+        }
+        if (priority_out_of_budget) {
+            over_budget = true;
+            truncated = true;
+            AGT_LOG(General, Warn, "handoff",
+                    "priority pass stopped after the {} ms budget under {} -- "
+                    "some high-risk directories (.git, .vscode, ...) were not "
+                    "covered; raise XIBE_HANDOFF_BUDGET_MS",
+                    budget_ms, std::string{root});
         }
         if (!targets.empty())
             AGT_LOG(General, Debug, "handoff",
@@ -1354,12 +1423,21 @@ TrustedSnapshot snapshot_trusted(std::string_view root) {
     while (!stack.empty()) {
         auto [dir, depth] = std::move(stack.back());
         stack.pop_back();
+        // Time budget: a profile directory can hold enough directories to make
+        // the entry cap unreachable in acceptable time.
+        if (budget_ms > 0
+            && std::chrono::steady_clock::now() >= walk_deadline) {
+            over_budget = true;
+            truncated = true;
+            break;
+        }
         const auto lp = list_dir(walk, dir);
         if (!lp) continue;
         const Listing* l = &**lp;
         if (depth > 0 && l->has_cmake_cache) continue;
         seen += l->entries;
         if (seen > kMaxEntries) { truncated = true; break; }
+        if (l->truncated) truncated = true;   // this dir had more than kMaxDirEntries
         for (const auto& f : l->trusted) record(f.path, f.kind);
         for (const auto& s : l->dirs) {
             if (skip_name(s.name) || s.noise) continue;
@@ -1448,7 +1526,14 @@ TrustedSnapshot snapshot_trusted(std::string_view root) {
                     "its hook-named files are pinned, so a new hook there is not "
                     "prevented", std::string{root}, kMaxPinnedDirFiles);
     }
-    if (truncated)
+    if (over_budget)
+        AGT_LOG(General, Warn, "handoff",
+                "trusted snapshot stopped after the {} ms budget under {} "
+                "({} entries recorded) -- a write to a path the walk did not "
+                "reach would not be reported; raise XIBE_HANDOFF_BUDGET_MS "
+                "or launch inside a narrower directory",
+                budget_ms, std::string{root}, snap.entries.size());
+    else if (truncated)
         AGT_LOG(General, Warn, "handoff",
                 "trusted snapshot truncated at {} entries under {} -- a write "
                 "below the cut would not be reported (the {} high-risk "

@@ -3,6 +3,7 @@
 #include "xibe/mcp/client.hpp"
 #include "xibe/tool/mcp_tools_bridge.hpp"
 #include "xibe/tool/question_tool.hpp"
+#include "xibe/tool/run_python.hpp"
 #include "xibe/tool/script_tool.hpp"
 #include "xibe/tool/web_search_policy.hpp"
 #include "xibe/tool/tool_loading.hpp"
@@ -94,6 +95,9 @@ std::vector<ToolDef> build_native_registry() {
     tools.push_back(question_tool::def());
     // Runs a Python program that calls the read-only tools (script_tool.hpp).
     tools.push_back(script_tool::def());
+    // Python as a first-class step (run_python.hpp): write a script to a file
+    // and run it with -X utf8; no shell quoting layers in between.
+    tools.push_back(run_python::def());
     return tools;
 }
 

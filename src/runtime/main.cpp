@@ -35,6 +35,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <atomic>
+#include <chrono>
 #include <csignal>
 #include <filesystem>
 #include <fstream>
@@ -96,6 +97,8 @@
 #include "xibe/util/parse_num.hpp"
 #include "xibe/domain/bundled_catalog.hpp"
 #include "xibe/domain/profile.hpp"
+#include "xibe/domain/prefill_config.hpp"
+#include "xibe/prefill/policy.hpp"
 #include "xibe/runtime/app/deps.hpp"
 #include "xibe/runtime/view/palette.hpp"   // ui::status_warn — themed banner
 #include "xibe/runtime/app/program.hpp"
@@ -1687,7 +1690,14 @@ int run_main(int argc, char** argv, const maya::unlocked& cap) {
         // --sandbox-backend would be silently overwritten by the saved one.
         // A flag the user typed this run beats a setting they saved once.
         {
-            auto sb = persistence::load_settings(::xibe::IoAccess::grant()).sandbox;
+            auto loaded = persistence::load_settings(::xibe::IoAccess::grant());
+            auto sb = loaded.sandbox;
+            // FreeHand mode has no sandbox unless the user explicitly asks
+            // for one on the command line.
+            if (args.cli_sandbox.empty()
+                && prefill::detect_profile(prefill::effective_prefill(loaded.prefill))
+                       == prefill::Profile::Freehand)
+                mode = tools::util::sandbox::Mode::Off;
             // `run --no-network`: no network for any command this run spawns.
             // Only this process; the saved setting is untouched.
             if (args.subcommand == "run" && args.cli_run_no_network) {
@@ -1714,7 +1724,11 @@ int run_main(int argc, char** argv, const maya::unlocked& cap) {
                 return 2;
             }
         }
+        const auto sb_t0 = std::chrono::steady_clock::now();
         bool ok = tools::util::sandbox::init(mode);
+        AGT_LOG(General, Debug, "startup", "sandbox::init took {} ms",
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - sb_t0).count());
         if (!ok) {
             std::fprintf(stderr,
                 "xibe: --sandbox=on but no backend available. %s\n",

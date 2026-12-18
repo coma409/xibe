@@ -105,6 +105,9 @@ struct SubprocessOptions {
     // which is what every tool gets: nothing a tool runs should read the
     // user's terminal. Hooks use it for their JSON payload.
     std::string stdin_data;
+    // Working directory for the child. Empty = inherit our own (the session
+    // workspace for a TUI launch).
+    std::string cwd;
     // Keep stderr apart from stdout (SubprocessResult::err). Off by default:
     // a tool's output is the interleaving a terminal would show. Hooks need
     // them apart, stdout is their JSON reply and stderr their reason.

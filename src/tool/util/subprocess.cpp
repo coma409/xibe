@@ -28,6 +28,37 @@ std::string clean_capture(std::string s) {
     return to_valid_utf8(strip_terminal_controls(s));
 }
 
+// ── Windows 中文 / UTF-8 环境注入 ────────────────────────────────────────
+// 所有子进程注入 PYTHONUTF8=1 / PYTHONIOENCODING=utf-8（ChildRun::env 叠加在父
+// 环境上；Windows 上重名变量取第一条，所以这两项必须是我们给的唯一来源）。
+// XIBE_SHELL_ENCODING=off|gbk 或旧名 AGENTTY_SHELL_ENCODING 可关闭注入。
+const char* shell_encoding_setting() {
+    if (const char* e = std::getenv("XIBE_SHELL_ENCODING"); e && e[0]) return e;
+    if (const char* e = std::getenv("AGENTTY_SHELL_ENCODING"); e && e[0]) return e;
+    return nullptr;
+}
+
+std::vector<std::pair<std::string, std::string>> shell_encoding_env() {
+    if (const char* e = shell_encoding_setting()) {
+        const std::string v{e};
+        if (v == "off" || v == "gbk") return {};
+    }
+    return {{"PYTHONUTF8", "1"}, {"PYTHONIOENCODING", "utf-8"}};
+}
+
+// cmd.exe 本身按控制台代码页（中文 Windows=936）解释命令里的 CJK 字节 ⇒ 只有
+// 命令串含非 ASCII 时才前置 `chcp 65001>nul &`（纯 ASCII 命令保持控制台原样，
+// 避免改变 GBK .bat/.cmd 文件的解析方式）。
+std::string shell_encoding_prefix(const std::string& cmd) {
+    if (const char* e = shell_encoding_setting()) {
+        const std::string v{e};
+        if (v == "off" || v == "gbk") return {};
+    }
+    for (unsigned char c : cmd)
+        if (c >= 0x80) return "chcp 65001>nul & ";
+    return {};
+}
+
 } // namespace
 
 namespace {
@@ -39,6 +70,9 @@ SubprocessResult run_via_child(std::vector<std::string> argv, const SubprocessOp
                                std::string win_cmdline = {}) {
     ChildRun run;
     run.argv = std::move(argv);
+    run.cwd = opts.cwd;
+    // Encoding overrides for every child, shell or argv form.
+    run.env = shell_encoding_env();
     run.windows_command_line = std::move(win_cmdline);
     run.idle = opts.timeout;
     run.wall = [&]() -> std::chrono::seconds {
@@ -97,7 +131,7 @@ SubprocessResult Subprocess::run(SubprocessOptions opts) {
     namespace pf = maya::platform;
     std::string cmdline;
     if (const std::string* sh = opts.shell_if()) {
-        cmdline = pf::cmd_command_line(*sh);
+        cmdline = pf::cmd_command_line(shell_encoding_prefix(*sh) + *sh);
     } else {
         const std::vector<std::string>& av = *opts.argv_if();
         if (av.empty()) {

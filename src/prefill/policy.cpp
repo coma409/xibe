@@ -51,11 +51,14 @@ std::string system_prompt_for(Io io, const provider::Selection& selection,
                               const prefill::Config& config,
                               std::string_view custom_identity,
                               const prefill::Reach& reach,
-                              std::string_view pin_key) {
+                              std::string_view pin_key,
+                              std::string_view context_path) {
     if (selection.kind == provider::Kind::ExternalAcp) return {};
     const Composition c{config.identity, config.sections, custom_identity,
                         !prefill::advertises_tools(config), reach};
-    return with_overlay(compose(c, gather_pinned(io, c.sections, pin_key)),
+    Inputs in = gather_pinned(io, c.sections, pin_key);
+    in.context_path = std::string{context_path};
+    return with_overlay(compose(c, in),
                         selection.kind != provider::Kind::OpenAI ? "anthropic"
                         : selection.is_oauth_native()            ? "chatgpt"
                                                                  : "openai");
@@ -114,8 +117,18 @@ std::string subagent_prompt(Io io, const provider::Selection& selection, std::st
     // never refuse a big task" rules) the main turn gives it. The lean hosted
     // prompt left `xibe run` and every subagent on a small local model
     // without them, which is the refusal in #91.
+    // XIBE_FULL_PROMPT=1 (legacy: AGENTTY_FULL_PROMPT=1): give this one-shot /
+    // subagent run the FULL prompt instead of the lean variant, so it sees the
+    // memory-tools protocol, AGENTS.md tiers and skills catalog.
+    const bool full_prompt = []() noexcept {
+        for (const char* name : {"XIBE_FULL_PROMPT", "AGENTTY_FULL_PROMPT"}) {
+            const char* e = std::getenv(name);
+            if (e && *e && !(e[0] == '0' && e[1] == '\0')) return true;
+        }
+        return false;
+    }();
     std::string out = uses_local_prompt(selection) ? local_system_prompt(io, reach)
-                                                   : default_system_prompt(io, /*lean=*/true, reach);
+                                                   : default_system_prompt(io, /*lean=*/!full_prompt, reach);
     out += "\n\n<subagent>\n";
     out += role;
     out += "\n\n";

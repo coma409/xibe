@@ -353,7 +353,7 @@ struct Settings {
     // still trimmed to fit), auto (caps the live context at
     // compaction::kAutoCap), or a share of the conversation room. It fires
     // after a turn, or when idle before the prompt cache expires.
-    CompactAt            compact_at = CompactAt::Auto;
+    CompactAt            compact_at = CompactAt::Off;
     // Add a "Co-authored-by: xibe (<model>)" trailer to commits the
     // agent makes, so `git log` tells them apart from yours (#59).
     bool                 commit_attribution = false;

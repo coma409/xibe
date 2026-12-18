@@ -26,6 +26,7 @@
 #include "xibe/util/logx.hpp"
 #include "xibe/tool/mcp_tools_backends.hpp"   // rag_embed_status: warm retriever off-thread
 #include "xibe/tool/subagent.hpp"   // set_smart: push pins to the task router
+#include "xibe/prefill/policy.hpp"   // Freehand mode permission posture
 
 #include <cstdlib>
 #include <vector>
@@ -236,6 +237,9 @@ std::pair<Model, Cmd> init(const LaunchFlags& flags) {
     // the user's first message lands.
     m.s.context_max = ui::context_max_for_model(m.d.model_id.value);
     m.d.profile = settings.profile;
+    if (prefill::detect_profile(prefill::effective_prefill(settings.prefill))
+        == prefill::Profile::Freehand)
+        m.d.profile = Profile::Write;   // FreeHand: nothing asks first
     // Appearance needs no line here: `m.d.ui()` IS `m.d.persisted.ui`, seated
     // with the whole record above. The view resolves it against
     // m.env.terminal every frame.

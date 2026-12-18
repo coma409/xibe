@@ -90,6 +90,10 @@ struct Inputs {
     std::string claude_user, claude_project, claude_local;
     LearnedMemory learned_user, learned_project;
     std::string skills;                     // the <skills> catalog block, or ""
+    // The FreeHand profile's editable context file for this thread; fills the
+    // {context_path} placeholder in the Freehand identity. Empty falls back to
+    // a generic relative path (prompt display only).
+    std::string context_path;
     friend bool operator==(const Inputs&, const Inputs&) = default;
 };
 

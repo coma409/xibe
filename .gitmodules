@@ -12,7 +12,7 @@
 	branch = main
 [submodule "mcp-cpp"]
 	path = third_party/mcp-cpp
-	url = https://github.com/xibe-ai/mcp-cpp.git
+	url = https://github.com/coma409/mcp-cpp.git
 	branch = master
 [submodule "rag-cpp"]
 	path = third_party/rag-cpp
@@ -20,7 +20,7 @@
 	branch = main
 [submodule "claybin"]
 	path = third_party/claybin
-	url = https://github.com/xibe-ai/claybin.git
+	url = https://github.com/coma409/claybin.git
 	branch = master
 [submodule "richpaste"]
 	path = third_party/richpaste

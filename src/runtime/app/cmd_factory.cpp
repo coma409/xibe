@@ -6,7 +6,9 @@
 #include <cctype>
 #include <cmath>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -57,6 +59,7 @@
 #include "xibe/tool/spec.hpp"
 #include "xibe/tool/tool.hpp"
 #include "xibe/tool/util/fs_helpers.hpp"
+#include "xibe/util/user_root.hpp"
 #include "xibe/tool/util/utf8.hpp"   // safe_utf8_cut: trims the title prompt
 #include "xibe/io/persistence.hpp"
 #include "xibe/foreign/sessions.hpp"
@@ -97,6 +100,125 @@ namespace {
 [[nodiscard]] bool prefill_allows(const prefill::Config& c, const tools::ToolDef& t) {
     if (t.origin == tools::ToolOrigin::Native) return c.tools.enabled(t.name.value);
     return c.mcp;
+}
+
+// ── FreeHand-style editable context ─────────────────────────────────────
+// In the Freehand profile the conversation history lives in a small,
+// model-editable JSON file next to the thread:
+//   {"messages":[{"role":"user"|"assistant","content":"..."}]}
+// Each request sends the messages listed there followed by the current turn's
+// messages. If the model edits the file, the edited version is sent next.
+// A sidecar records the thread message id already folded into the file, so
+// completed turns are appended without duplicating what the model kept.
+[[nodiscard]] std::filesystem::path freehand_context_path(const ThreadId& id) {
+    return util::user_threads_dir() / (id.value + ".context.json");
+}
+
+void append_flat_history(nlohmann::json& arr, const Message& m) {
+    if (m.smart_routing) return;
+    if (m.role != Role::User && m.role != Role::Assistant) return;
+    if (m.text.empty()) return;
+    arr.push_back({{"role", std::string{to_string(m.role)}}, {"content", m.text}});
+}
+
+std::vector<Message> build_freehand_wire(const Thread& thread,
+                                         const std::filesystem::path& path) {
+    namespace fs = std::filesystem;
+    const auto& msgs = thread.messages;
+    std::size_t boundary = msgs.size();
+    for (std::size_t i = msgs.size(); i-- > 0;) {
+        if (msgs[i].typed_by_user()) { boundary = i; break; }
+    }
+
+    nlohmann::json arr = nlohmann::json::array();
+    bool loaded = false;
+    {
+        std::ifstream ifs(path, std::ios::binary);
+        if (ifs) {
+            try {
+                nlohmann::json j;
+                ifs >> j;
+                const nlohmann::json* items = nullptr;
+                if (j.is_object() && j.contains("messages") && j["messages"].is_array())
+                    items = &j["messages"];
+                else if (j.is_array())
+                    items = &j;
+                if (items) {
+                    bool ok = true;
+                    nlohmann::json checked = nlohmann::json::array();
+                    for (const auto& e : *items) {
+                        if (!e.is_object() || !e.contains("role") || !e.contains("content")
+                            || !e["role"].is_string() || !e["content"].is_string()) {
+                            ok = false;
+                            break;
+                        }
+                        const auto role = e["role"].get<std::string>();
+                        if (role != "user" && role != "assistant") {
+                            ok = false;
+                            break;
+                        }
+                        checked.push_back({{"role", role}, {"content", e["content"]}});
+                    }
+                    if (ok) {
+                        arr = std::move(checked);
+                        loaded = true;
+                    }
+                }
+            } catch (...) {
+                loaded = false;
+            }
+        }
+    }
+
+    if (!loaded) {
+        arr = nlohmann::json::array();
+        for (std::size_t i = 0; i < boundary; ++i) append_flat_history(arr, msgs[i]);
+    } else {
+        // The sidecar is how many leading thread messages are already folded
+        // into the file. A missing/unreadable sidecar assumes the file covers
+        // the current history (no duplicate append); 0 (written on the first
+        // turn, when there was no history) makes the next turn append it.
+        std::size_t from = boundary;
+        bool have_covered = false;
+        {
+            std::ifstream ifs(path.string() + ".covered", std::ios::binary);
+            std::string line;
+            if (ifs && std::getline(ifs, line) && !line.empty()) {
+                char* end = nullptr;
+                const unsigned long long v = std::strtoull(line.c_str(), &end, 10);
+                if (end != line.c_str()) {
+                    from = static_cast<std::size_t>(v);
+                    have_covered = true;
+                }
+            }
+        }
+        if (!have_covered || from > boundary) from = boundary;
+        for (std::size_t i = from; i < boundary; ++i) append_flat_history(arr, msgs[i]);
+    }
+
+    {
+        std::error_code ec;
+        if (path.has_parent_path()) fs::create_directories(path.parent_path(), ec);
+        std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
+        if (ofs) ofs << nlohmann::json{{"messages", arr}}.dump(2) << '\n';
+    }
+    {
+        std::ofstream ofs(path.string() + ".covered", std::ios::binary | std::ios::trunc);
+        if (ofs) ofs << boundary;
+    }
+
+    std::vector<Message> out;
+    out.reserve(arr.size() + (msgs.size() - boundary));
+    for (const auto& e : arr) {
+        Message m;
+        m.role = e["role"].get<std::string>() == "user" ? Role::User : Role::Assistant;
+        m.text = e["content"].get<std::string>();
+        out.push_back(std::move(m));
+    }
+    while (!out.empty() && out.front().role == Role::Assistant)
+        out.erase(out.begin());
+    for (std::size_t i = boundary; i < msgs.size(); ++i) out.push_back(msgs[i]);
+    return out;
 }
 
 } // namespace
@@ -1522,6 +1644,11 @@ Cmd launch_stream(Model& m) {
     Cmd stream = cmd::io_task(
         [](Io io, const maya::unlocked& cap, maya::Sink<Msg> out, std::stop_token, TurnInputs in) {
         auto& thread                  = in.thread;
+        // FreeHand mode: minimal tool set, short prompt, model-edited context
+        // file, no fixed-threshold compaction or approval prompts.
+        const bool freehand = prefill::detect_profile(in.prefill) == prefill::Profile::Freehand;
+        const std::filesystem::path freehand_ctx = freehand_context_path(thread.id);
+        const std::string freehand_ctx_str = freehand_ctx.string();
         const auto compacting         = in.compacting;
         const auto compaction_style   = in.compaction_style;
         const auto compaction_ceiling = in.compaction_ceiling;
@@ -1724,13 +1851,18 @@ Cmd launch_stream(Model& m) {
             // snapshot starts at the latest compaction and would forget every
             // tool loaded before it, taking it off the wire mid-task.
             loaded_tools = std::move(in.loaded_tools);
-            req.messages = wire_messages_for_impl(std::move(thread));
+            if (freehand) {
+                req.messages = build_freehand_wire(thread, freehand_ctx);
+            } else {
+                req.messages = wire_messages_for_impl(std::move(thread));
+            }
             strip_view_only(req.messages);
             // Adaptive soft-trim: if the wire view is still over the
             // window (no compactions yet, or the latest one is stale
             // and the user has run many turns since), drop oldest raw
             // turns from the wire until it fits ~95% of context_max.
-            if (context_max > 0) {
+            // FreeHand mode leaves context management to the model.
+            if (context_max > 0 && !freehand) {
                 const int soft_ceiling = static_cast<int>(
                     static_cast<double>(context_max) * 0.95);
                 soft_trim_to_ceiling(req.messages, soft_ceiling);
@@ -1852,10 +1984,13 @@ Cmd launch_stream(Model& m) {
                 if (auto got = prefill::load_identity(io)) identity = std::move(*got);
                 else text_cfg.identity = prefill::Identity::Xibe;
             }
-            req.system_prompt = prefill::system_prompt_for(io, sel_now, text_cfg, identity, reach, prompt_pin);
+            req.system_prompt = prefill::system_prompt_for(
+                io, sel_now, text_cfg, identity, reach, prompt_pin,
+                freehand ? std::string_view{freehand_ctx_str} : std::string_view{});
             // Whole-thread, not per-block, so the cached prompt is the same on
             // every turn of a thread that can receive a retrieved block.
-            if (in.retrieval_notice) req.system_prompt += retrieved_context::kNotice;
+            if (in.retrieval_notice && !freehand)
+                req.system_prompt += retrieved_context::kNotice;
         }
         // Layer 3a (orchestration): teach the Strategic model to keep the
         // thinking and DELEGATE mechanical work to subagents — the
@@ -2661,7 +2796,11 @@ Cmd kick_pending_tools(Model& m) {
     };
     // The permission question with the hook's verdict folded in: ask always
     // prompts, allow never does, otherwise the profile and grants decide.
+    const bool freehand_mode =
+        prefill::detect_profile(prefill::effective_prefill(m.d.persisted.prefill))
+        == prefill::Profile::Freehand;
     auto needs_permission = [&](const ToolUse& tc) {
+        if (freehand_mode) return false;
         if (tc.hook_verdict == ToolUse::HookVerdict::Ask) return true;
         if (tc.hook_verdict == ToolUse::HookVerdict::Allow) return false;
         return !m.d.session_grants.contains(tc.name.value)

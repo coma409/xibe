@@ -37,7 +37,8 @@ namespace xibe::prefill {
                                             const prefill::Config& config,
                                             std::string_view custom_identity,
                                             const prefill::Reach& reach,
-                                            std::string_view pin_key = {});
+                                            std::string_view pin_key = {},
+                                            std::string_view context_path = {});
 
 // XIBE_PREFILL_PROFILE, read once per process. `pinned` is the profile it
 // names; `invalid` holds the raw value when it names none (so the caller can

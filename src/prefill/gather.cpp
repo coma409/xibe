@@ -120,9 +120,16 @@ Inputs gather(Io io, SectionSet on) {
         in.cwd = cwd_utf8();
         if (on.has(S::SandboxStanza)) in.sandbox = sandbox_facts();
     }
-    if (on.has(S::AgentsMd))
+    if (on.has(S::AgentsMd)) {
         in.agents_md = read_agents_md(tools::util::workspace_root(), tools::util::project_root(),
                                       resolve_global_agents_md(&read_memory_cached), &read_memory_cached);
+    } else {
+        // FreeHand carries no sections but still shows the user's global
+        // guidance after its identity, so cross-project memory (the shared
+        // long-term memory library) survives the minimal prompt.
+        const auto gp = resolve_global_agents_md(&read_memory_cached);
+        in.agents_md.global = gp.empty() ? std::string{} : read_memory_cached(gp);
+    }
     if (on.has(S::ClaudeMd)) {
         // Same paths as Claude Code: ~/.claude/CLAUDE.md, ./CLAUDE.md with
         // ./.claude/CLAUDE.md, and ./CLAUDE.local.md.

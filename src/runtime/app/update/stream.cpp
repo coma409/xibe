@@ -41,6 +41,7 @@
 #include "xibe/tool/hooks.hpp"   // has_pre_tool: no speculative start past a hook
 #include "xibe/tool/skills.hpp"   // active_in: derived "already active" set
 #include "xibe/tool/tool.hpp"   // DynamicDispatch::needs_permission (speculative dispatch)
+#include "xibe/prefill/policy.hpp"   // Freehand mode: no approval prompts
 #include <maya/widget/xibe/markdown.hpp>
 #include "xibe/tool/util/partial_json.hpp"
 
@@ -1831,7 +1832,9 @@ Cmd stream_update(Model& m, msg::StreamMsg sm) {
                         && !def->scheduling_effects.has(tools::Effect::Exec)
                         && !def->scheduling_effects.has(tools::Effect::Net);
                     const bool needs_perm =
-                        !m.d.session_grants.contains(tc2.name.value)
+                        prefill::detect_profile(prefill::effective_prefill(m.d.persisted.prefill))
+                            != prefill::Profile::Freehand
+                        && !m.d.session_grants.contains(tc2.name.value)
                         && tool::DynamicDispatch::needs_permission(
                                tc2.name.value, m.d.profile);
                     // A salvaged arg set can be missing a schema-required

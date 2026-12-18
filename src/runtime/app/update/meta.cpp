@@ -25,6 +25,7 @@
 #include "xibe/provider/openai/transport.hpp"  // endpoint_speaks_native_cached
 #include "xibe/runtime/composer_attachment.hpp"
 #include "xibe/runtime/compact_label.hpp"   // Compact at toast
+#include "xibe/prefill/policy.hpp"   // Freehand mode: no fixed-threshold compaction
 #include "xibe/runtime/mem.hpp"
 #include "xibe/runtime/panel/settings/items.hpp"      // ascend(): revalidate a restored list
 #include "xibe/runtime/settings_registry.hpp"   // tuning row write-back
@@ -134,6 +135,8 @@ int resolved_context_max(const Model& m, std::string_view provider_id) {
 
 bool due_for_compaction(const Model& m) {
     if (!m.s.is_idle() || m.s.compacting || m.s.autocompact_disabled
+        || prefill::detect_profile(prefill::effective_prefill(m.d.persisted.prefill))
+               == prefill::Profile::Freehand
         || m.d.persisted.compact_at == CompactAt::Off || m.s.context_max <= 0
         || !m.ui.composer.queued.empty() || m.d.current.messages.empty())
         return false;
@@ -1009,6 +1012,8 @@ Cmd meta_update(Model& m, msg::MetaMsg mm) {
             if (m.s.is_idle()
                 && !m.s.compacting
                 && !m.s.autocompact_disabled
+                && prefill::detect_profile(prefill::effective_prefill(m.d.persisted.prefill))
+                       != prefill::Profile::Freehand
                 && m.d.persisted.compact_at != CompactAt::Off
                 && !m.d.current.messages.empty()) {
                 const int est = static_cast<int>(

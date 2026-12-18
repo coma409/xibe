@@ -897,11 +897,43 @@ class JaalExec final : public mt::Exec {
         return std::nullopt;
     }
 
+    // `cmd.exe /c <payload>` is NOT an argv list: everything after /c belongs
+    // to cmd's own parser, where \" is not an escape (cmd uses ^ and "").
+    // Quote the prefix as argv and hand the payload over verbatim inside one
+    // pair of quotes (the shape cmd /c expects).
+    [[nodiscard]] static std::string cmd_payload_command_line(
+            const std::vector<std::string>& argv) {
+        if (argv.size() < 3) return {};
+        std::string_view exe{argv[0]};
+        if (const auto slash = exe.find_last_of("\\/"); slash != std::string_view::npos)
+            exe.remove_prefix(slash + 1);
+        const auto ieq = [](std::string_view a, std::string_view b) {
+            if (a.size() != b.size()) return false;
+            for (std::size_t i = 0; i < a.size(); ++i)
+                if (::tolower(static_cast<unsigned char>(a[i])) !=
+                    ::tolower(static_cast<unsigned char>(b[i]))) return false;
+            return true;
+        };
+        if (!ieq(exe, "cmd") && !ieq(exe, "cmd.exe")) return {};
+        const std::string& sw = argv[argv.size() - 2];
+        if (sw.size() != 2 || (sw[0] != '/' && sw[0] != '-')) return {};
+        const char f = static_cast<char>(::tolower(static_cast<unsigned char>(sw[1])));
+        if (f != 'c' && f != 'k') return {};
+
+        const std::vector<std::string> prefix(argv.begin(), argv.end() - 1);
+        return pf::join_command_line(prefix) + " \"" + argv.back() + "\"";
+    }
+
     [[nodiscard]] mt::ExecResult run(const mt::Call& call, const mt::ExecRequest& req) override {
         ChildRun run;
         run.argv.reserve(req.program.args.size() + 1);
         run.argv.push_back(req.program.exe);
         for (const auto& a : req.program.args) run.argv.push_back(a);
+#ifdef _WIN32
+        // cmd.exe payload must not be re-quoted (see cmd_payload_command_line).
+        if (auto c = cmd_payload_command_line(run.argv); !c.empty())
+            run.windows_command_line = std::move(c);
+#endif
         run.cwd = req.cwd.value_or(std::string{});
         run.env = req.env;
 
@@ -954,6 +986,11 @@ class JaalExec final : public mt::Exec {
         run.argv.reserve(req.program.args.size() + 1);
         run.argv.push_back(req.program.exe);
         for (const auto& a : req.program.args) run.argv.push_back(a);
+#ifdef _WIN32
+        // Same reasoning as run(): a cmd.exe payload must not be re-quoted.
+        if (auto c = cmd_payload_command_line(run.argv); !c.empty())
+            run.windows_command_line = std::move(c);
+#endif
         run.cwd = req.cwd.value_or(std::string{});
         run.env = req.env;
         if (auto bad = confine(call, run)) return std::unexpected(std::move(*bad));

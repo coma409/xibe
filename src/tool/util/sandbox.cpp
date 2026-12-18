@@ -1273,7 +1273,11 @@ void add_scope_reads(claybin_backend::Posture& p, const sandbox_cfg::Config& cfg
 
 bool init(Mode requested) {
     g_mode.store(requested, std::memory_order_release);
+    const auto probe_t0 = std::chrono::steady_clock::now();
     auto found = (requested == Mode::Off) ? Backend::None : probe();
+    AGT_LOG(General, Debug, "startup", "sandbox probe took {} ms",
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - probe_t0).count());
 #if MAYA_OS_LINUX || MAYA_OS_APPLE || MAYA_OS_WINDOWS
     // "A backend exists" is not "the posture we ship compiles here". A host
     // that can build SOME wall but refuses THIS policy (a mask that cannot be
@@ -1282,7 +1286,11 @@ bool init(Mode requested) {
     // posture once, now: a refusal is a startup fact, stated in the banner,
     // and under On it stops startup with the reason.
     if (found == Backend::Claybin) {
+        const auto desc_t0 = std::chrono::steady_clock::now();
         const auto rep = claybin_backend::describe(build_claybin_posture());
+        AGT_LOG(General, Debug, "startup", "sandbox describe took {} ms",
+                std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - desc_t0).count());
         g_posture_error.publish(std::make_shared<const std::string>(rep.ok ? "" : rep.detail));
         std::vector<DegradedWall> degraded;
         if (rep.ok)

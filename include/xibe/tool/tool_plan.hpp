@@ -88,6 +88,7 @@ struct Limits {
 // minimal harnesses give a model, and enough to read, change, run and find.
 inline constexpr std::string_view kLeanCore[] = {
     "read", "write", "edit", "apply_patch", "shell", "grep", "glob", "list_dir",
+    "run_python",
 };
 [[nodiscard]] constexpr bool is_lean_core(std::string_view name) noexcept {
     for (auto n : kLeanCore) if (n == name) return true;
@@ -102,6 +103,7 @@ inline constexpr std::string_view kCore[] = {
     "read", "write", "edit", "apply_patch", "shell", "grep", "glob", "list_dir",
     "outline", "find_definition", "search_code", "repo_map",
     "task", "todo", "web_fetch", "web_search", "skill",
+    "run_python",
 };
 [[nodiscard]] constexpr bool is_core(std::string_view name) noexcept {
     for (auto n : kCore) if (n == name) return true;

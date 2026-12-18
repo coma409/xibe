@@ -26,10 +26,10 @@ namespace xibe::prefill {
 
 // Ordered by approximate prefill size, so the pane lists them in cost order.
 // Custom is reported, never chosen; it must stay last (see kProfiles).
-enum class Profile : std::uint8_t { None, Chat, Draft, Refine, Build, Local, Xibe, Custom };
+enum class Profile : std::uint8_t { None, Chat, Draft, Refine, Build, Local, Xibe, Freehand, Custom };
 
 // Custom reads ~/.xibe/IDENTITY.md (verified and approved elsewhere).
-enum class Identity : std::uint8_t { Xibe, Compact, None, Custom };
+enum class Identity : std::uint8_t { Xibe, Compact, Freehand, None, Custom };
 
 // Every block the composer can emit, in emission order. The four Compact
 // sections belong to the `local` profile's short prompt.
@@ -44,17 +44,17 @@ enum class Section : std::uint8_t {
 // Native tools by capability. A native tool missing from kToolTable is Other.
 enum class ToolGroup : std::uint8_t {
     Core, FsOps, CodeIntel, Refactor, Verify, Plan, Git, Process,
-    Docs, Data, Web, Memory, Agents, Other,
+    Docs, Data, Web, Memory, Agents, Minimal, Other,
 };
 
 // Hand-written enumerator lists. Each pairs with a size check on its last
 // enumerator, so adding one before the end without listing it fails to build.
 inline constexpr std::array kProfiles{
     Profile::None, Profile::Chat, Profile::Draft, Profile::Refine,
-    Profile::Build, Profile::Local, Profile::Xibe, Profile::Custom,
+    Profile::Build, Profile::Local, Profile::Xibe, Profile::Freehand, Profile::Custom,
 };
 inline constexpr std::array kIdentities{
-    Identity::Xibe, Identity::Compact, Identity::None, Identity::Custom,
+    Identity::Xibe, Identity::Compact, Identity::Freehand, Identity::None, Identity::Custom,
 };
 inline constexpr std::array kSections{
     Section::FileEditing, Section::Shell, Section::OutputFormatting,
@@ -69,7 +69,7 @@ inline constexpr std::array kToolGroups{
     ToolGroup::Core, ToolGroup::FsOps, ToolGroup::CodeIntel, ToolGroup::Refactor,
     ToolGroup::Verify, ToolGroup::Plan, ToolGroup::Git, ToolGroup::Process,
     ToolGroup::Docs, ToolGroup::Data, ToolGroup::Web, ToolGroup::Memory,
-    ToolGroup::Agents, ToolGroup::Other,
+    ToolGroup::Agents, ToolGroup::Minimal, ToolGroup::Other,
 };
 static_assert(std::to_underlying(Profile::Custom) + 1u == kProfiles.size());
 static_assert(std::to_underlying(Identity::Custom) + 1u == kIdentities.size());
@@ -159,6 +159,7 @@ inline constexpr std::array kToolTable{
     ToolEntry{"task", ToolGroup::Agents},        ToolEntry{"skill", ToolGroup::Agents},
     ToolEntry{"question", ToolGroup::Agents},
     ToolEntry{"script", ToolGroup::Process},
+    ToolEntry{"run_python", ToolGroup::Minimal},
 };
 
 // Position of a native tool in kToolTable, or kToolTable.size() when unlisted.
@@ -302,6 +303,9 @@ inline constexpr SectionSet kLocalSections{
     Section::ConversationMemory, Section::ToolRules, Section::DoingWork,
     Section::OutputRules, Section::Environment, Section::AgentsMd, Section::ClaudeMd,
 };
+// The FreeHand-style profile carries no hardcoded workflow sections: the
+// short identity block is the whole system prompt.
+inline constexpr SectionSet kFreehandSections{};
 
 inline constexpr ToolGroupSet kDraftTools{ToolGroup::Core, ToolGroup::FsOps};
 inline constexpr ToolGroupSet kRefineTools =
@@ -311,7 +315,7 @@ inline constexpr ToolGroupSet kBuildTools =
     kRefineTools | ToolGroupSet{ToolGroup::Git, ToolGroup::Process, ToolGroup::Docs};
 inline constexpr ToolGroupSet kAllTools =
     kBuildTools | ToolGroupSet{ToolGroup::Data, ToolGroup::Web, ToolGroup::Memory,
-                               ToolGroup::Agents, ToolGroup::Other};
+                               ToolGroup::Agents, ToolGroup::Minimal, ToolGroup::Other};
 
 [[nodiscard]] constexpr Config make(Identity id, SectionSet s, ToolGroupSet t, bool mcp) {
     return Config{id, s, ToolSelection{t}, mcp};
@@ -327,6 +331,9 @@ inline constexpr ToolGroupSet kAllTools =
         case Profile::Build:   return make(Identity::Xibe, kBuildSections, kBuildTools, true);
         case Profile::Local:   return make(Identity::Compact, kLocalSections, kAllTools, true);
         case Profile::Xibe: return make(Identity::Xibe, kXibeSections, kAllTools, true);
+        case Profile::Freehand:
+            return make(Identity::Freehand, kFreehandSections,
+                        ToolGroupSet{ToolGroup::Minimal}, false);
         case Profile::Custom:  return std::nullopt;
     }
     std::terminate();
@@ -376,7 +383,7 @@ inline constexpr Reach kReachEverything{ToolSelection{detail::kAllTools}, true, 
 
 // What a settings file without a "prefill" key means.
 [[nodiscard]] constexpr Config default_config() {
-    return apply_profile(Config{}, Profile::Xibe);
+    return apply_profile(Config{}, Profile::Freehand);
 }
 
 [[nodiscard]] constexpr std::string_view to_string(Profile p) noexcept {
@@ -388,6 +395,7 @@ inline constexpr Reach kReachEverything{ToolSelection{detail::kAllTools}, true, 
         case Profile::Build:   return "build";
         case Profile::Local:   return "local";
         case Profile::Xibe: return "xibe";
+        case Profile::Freehand: return "freehand";
         case Profile::Custom:  return "custom";
     }
     std::terminate();
@@ -406,6 +414,7 @@ inline constexpr Reach kReachEverything{ToolSelection{detail::kAllTools}, true, 
     switch (i) {
         case Identity::Xibe: return "xibe";
         case Identity::Compact: return "compact";
+        case Identity::Freehand: return "freehand";
         case Identity::None:    return "none";
         case Identity::Custom:  return "custom";
     }
@@ -604,6 +613,7 @@ verify_identity(std::string_view bytes, bool approved) {
         case ToolGroup::Web:       return "web";
         case ToolGroup::Memory:    return "memory";
         case ToolGroup::Agents:    return "agents";
+        case ToolGroup::Minimal:   return "minimal";
         case ToolGroup::Other:     return "other";
     }
     std::terminate();

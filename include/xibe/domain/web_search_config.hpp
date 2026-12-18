@@ -72,11 +72,11 @@ inline constexpr int kMaxCountDefault = 20;
 // the two ever disagree. Primary cannot be empty; the other two can.
 inline constexpr std::string_view kServiceIds =
     "brave-free|ddg-free|tavily-free|firecrawl-free|"
-    "brave-api|tavily-api|firecrawl-api|exa-api|serper-api|serply-api|"
+    "deepseek-api|brave-api|tavily-api|firecrawl-api|exa-api|serper-api|serply-api|"
     "perplexity-api";
 inline constexpr std::string_view kOptionalServiceIds =
     "none|brave-free|ddg-free|tavily-free|firecrawl-free|"
-    "brave-api|tavily-api|firecrawl-api|exa-api|serper-api|serply-api|"
+    "deepseek-api|brave-api|tavily-api|firecrawl-api|exa-api|serper-api|serply-api|"
     "perplexity-api";
 // ISO 639-1, the languages the keyed services document support for.
 inline constexpr std::string_view kLanguages =

@@ -16,6 +16,7 @@
 
 #include <cstddef>
 #include <string>
+#include <string_view>
 
 namespace xibe::win_shell {
 
@@ -43,15 +44,49 @@ namespace xibe::win_shell {
     return enc;
 }
 
-// Widen `body` (treated as a stream of raw bytes, one char = one UTF-16 code
-// unit \u2014 which is exactly right for ASCII scripts, and byte-faithful for the
-// rest) to UTF-16LE bytes: low byte then high byte per code unit.
+// One UTF-16 code unit (or a surrogate pair) as little-endian bytes.
+[[nodiscard]] constexpr std::string utf16le_unit(char32_t u) {
+    std::string out;
+    if (u <= 0xFFFF) {
+        out.push_back(static_cast<char>(u & 0xFF));
+        out.push_back(static_cast<char>((u >> 8) & 0xFF));
+    } else {
+        const char32_t v  = u - 0x10000;
+        const char32_t hi = 0xD800 + (v >> 10);
+        const char32_t lo = 0xDC00 + (v & 0x3FF);
+        out.push_back(static_cast<char>(hi & 0xFF));
+        out.push_back(static_cast<char>((hi >> 8) & 0xFF));
+        out.push_back(static_cast<char>(lo & 0xFF));
+        out.push_back(static_cast<char>((lo >> 8) & 0xFF));
+    }
+    return out;
+}
+
+// Widen `body` (UTF-8) to UTF-16LE bytes. -EncodedCommand wants UTF-16LE, so a
+// non-ASCII script — a Chinese path, a Chinese string literal — has to be
+// DECODED to code units first. Copying one byte per unit turned every Chinese
+// character into two garbage units. Invalid/lone bytes become U+FFFD.
 [[nodiscard]] constexpr std::string to_utf16le_bytes(const std::string& body) {
     std::string bytes;
     bytes.reserve(body.size() * 2);
-    for (unsigned char c : body) {
-        bytes.push_back(static_cast<char>(c));   // low byte
-        bytes.push_back('\0');                    // high byte (LE)
+    for (std::size_t i = 0; i < body.size();) {
+        const unsigned char b0 = static_cast<unsigned char>(body[i]);
+        char32_t cp   = 0xFFFD;
+        std::size_t need = 0;
+        if (b0 < 0x80)                { cp = b0;         need = 0; }
+        else if ((b0 & 0xE0) == 0xC0) { cp = b0 & 0x1F;   need = 1; }
+        else if ((b0 & 0xF0) == 0xE0) { cp = b0 & 0x0F;   need = 2; }
+        else if ((b0 & 0xF8) == 0xF0) { cp = b0 & 0x07;   need = 3; }
+        bool ok = true;
+        for (std::size_t k = 1; ok && k <= need; ++k) {
+            if (i + k >= body.size()) { ok = false; break; }
+            const unsigned char bk = static_cast<unsigned char>(body[i + k]);
+            if ((bk & 0xC0) != 0x80) { ok = false; break; }
+            cp = (cp << 6) | (bk & 0x3F);
+        }
+        if (!ok) { cp = 0xFFFD; need = 0; }
+        bytes += utf16le_unit(cp);
+        i += need + 1;
     }
     return bytes;
 }
@@ -62,10 +97,21 @@ namespace xibe::win_shell {
     return base64(to_utf16le_bytes(body));
 }
 
+// PowerShell 5.1 encoding prologue, prepended to every block xibe runs.
+// $OutputEncoding=ASCII / [Console]::OutputEncoding=OEM / Get-Content 等按 ANSI
+// 解读 ⇒ 中文丢字或乱码；写面（Out-File/Set-Content）刻意不设，避免给 .bat/.cmd
+// 写出 BOM。try/catch 防止无控制台会话在首行死掉。
+[[nodiscard]] constexpr std::string_view ps51_prologue() {
+    return "try{$OutputEncoding=[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+           "$PSDefaultParameterValues['Get-Content:Encoding']='utf8';"
+           "$PSDefaultParameterValues['Select-String:Encoding']='utf8';"
+           "$PSDefaultParameterValues['Import-Csv:Encoding']='utf8'}catch{}; ";
+}
+
 // The complete command line the Windows runner spawns for a PowerShell block.
 [[nodiscard]] constexpr std::string powershell_command(const std::string& body) {
     return "powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand "
-         + encoded_command(body);
+         + encoded_command(std::string{ps51_prologue()} + body);
 }
 
 // ---------------------------------------------------------------------------

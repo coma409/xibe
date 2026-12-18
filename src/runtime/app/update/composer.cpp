@@ -1068,60 +1068,27 @@ Cmd composer_update(Model& m, msg::ComposerMsg cm) {
                 e.text = std::move(norm);
             }
 
-            // A short one-line `/name args` pasted into an empty composer is
-            // typed text, not a chip: it has to stay a command the menu and
-            // the resolver can read (a chip hides the slash behind a token).
-            // A path (`/tmp/x.png`, a second '/' in the first word) still
-            // goes the chip way, so a dropped image is still an image.
-            const bool slash_name = [&] {
-                if (!m.ui.composer.text.empty() || !e.text.starts_with('/')) return false;
-                if (e.text.size() > 512 || e.text.find('\n') != std::string::npos) return false;
-                const auto word_end = e.text.find_first_of(" \t");
-                const std::string_view word = std::string_view{e.text}.substr(1, word_end == std::string::npos ? std::string::npos : word_end - 1);
-                return !word.empty() && word.find('/') == std::string_view::npos
-                    && word.find('.') == std::string_view::npos;
-            }();
-            if (slash_name || e.literal) {
+            if (e.literal) {
                 begin_edit(m.ui.composer);
                 auto& cs = m.ui.composer;
-                if (e.literal) {
-                    // A saved file's path: typed into the text at the caret.
-                    const auto at = static_cast<std::size_t>(std::clamp(cs.cursor, 0, static_cast<int>(cs.text.size())));
-                    std::string ins = e.text;
-                    if (at > 0 && cs.text[at - 1] != ' ' && cs.text[at - 1] != '\n') ins.insert(0, 1, ' ');
-                    ins.push_back(' ');
-                    cs.text.insert(at, ins);
-                    cs.cursor = static_cast<int>(at + ins.size());
-                    return Cmd::none();
-                }
-                cs.text   = std::move(e.text);
-                cs.cursor = static_cast<int>(cs.text.size());
+                // A saved file's path: typed into the text at the caret.
+                const auto at = static_cast<std::size_t>(std::clamp(cs.cursor, 0, static_cast<int>(cs.text.size())));
+                std::string ins = e.text;
+                if (at > 0 && cs.text[at - 1] != ' ' && cs.text[at - 1] != '\n') ins.insert(0, 1, ' ');
+                ins.push_back(' ');
+                cs.text.insert(at, ins);
+                cs.cursor = static_cast<int>(at + ins.size());
                 return Cmd::none();
             }
 
-            // Always-chip: every paste, regardless of size, becomes
-            // an Attachment + inline placeholder. Single-line pastes
-            // get a preview caption ("Pasted: hello world") so they
-            // stay legible; multi-line pastes get the lines/bytes
-            // summary. Inline-as-text was a UX regression for any
-            // paste with structure — the previous threshold-based
-            // collapse mixed two presentations and made the composer
-            // height twitch with paste size.
-            const std::size_t lines =
-                std::ranges::count(e.text, '\n')
-                + (e.text.back() == '\n' ? 0 : 1);
-
+            // Plain text pastes are inserted verbatim at the caret. No
+            // attachment and no "[Pasted: ...]" chip: the composer shows the
+            // literal text and the model receives the same bytes on submit.
             begin_edit(m.ui.composer);
-            Attachment att;
-            att.kind       = Attachment::Kind::Paste;
-            att.line_count = lines;
-            att.byte_count = e.text.size();
-            att.body.set_bytes(std::move(e.text));
-            std::size_t idx = m.ui.composer.attachments.size();
-            m.ui.composer.attachments.push_back(std::move(att));
-            auto placeholder = attachment::make_placeholder(idx);
-            m.ui.composer.text.insert(m.ui.composer.cursor, placeholder);
-            m.ui.composer.cursor += static_cast<int>(placeholder.size());
+            const auto at = static_cast<std::size_t>(
+                std::clamp(cs.cursor, 0, static_cast<int>(cs.text.size())));
+            cs.text.insert(at, e.text);
+            cs.cursor = static_cast<int>(at + e.text.size());
             // The terminal answered with TEXT. Whether that deserves a
             // warning depends entirely on what was on the clipboard, and we
             // cannot see that from here — a text reply to a text clipboard

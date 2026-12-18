@@ -943,8 +943,16 @@ bool available() {
 
 Report describe(const Posture& p) {
     Report r;
+    const auto t_policy = std::chrono::steady_clock::now();
     auto sealed = build_policy(p);
+    AGT_LOG(General, Debug, "startup", "describe: build_policy {} ms",
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - t_policy).count());
+    const auto t_compile = std::chrono::steady_clock::now();
     auto compiled = ::clay::windows::compile(sealed, ::clay::windows::probe_host());
+    AGT_LOG(General, Debug, "startup", "describe: compile {} ms",
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - t_compile).count());
     if (!compiled) {
         r.ok = false;
         r.detail = std::string{compiled.error().mechanism};

@@ -3302,7 +3302,7 @@ namespace {
 [[nodiscard]] json prefill_to_json(const prefill::Config& c) {
     namespace pf = prefill;
     const auto p = pf::detect_profile(c);
-    if (p == pf::Profile::Xibe) return nullptr;
+    if (p == pf::detect_profile(pf::default_config())) return nullptr;
     if (p != pf::Profile::Custom) return json{{"profile", std::string{pf::to_string(p)}}};
     json off_s = json::array(), off_t = json::array();
     for (pf::Section s : pf::kSections)

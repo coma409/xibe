@@ -251,7 +251,23 @@ std::string compose(const Composition& c, const Inputs& in) {
         "like `uname`, `cat /etc/os-release`, `sw_vers`, `ls`, `grep`, `sed`, "
         "`awk`, or shell heredocs (`<<EOF`) — they will fail. "
         "Commands chain with `&&` and `||` under cmd.exe, but path separators "
-        "are backslashes and paths with spaces must be quoted.";
+        "are backslashes and paths with spaces must be quoted. "
+        "ENCODING: Python and other child processes get PYTHONUTF8=1 + "
+        "PYTHONIOENCODING=utf-8, and a command containing non-ASCII runs under "
+        "`chcp 65001` so cmd.exe parses it as UTF-8 — do NOT add `chcp` or "
+        "`$OutputEncoding=` yourself (`chcp 65001` mid-stream re-parses a GBK "
+        ".bat under the wrong page). PowerShell reached through `powershell -c` "
+        "in the shell tool is plain Windows PowerShell 5.1: its Get-Content / "
+        "Select-String / Import-Csv / Set-Content / Out-File default to the "
+        "system ANSI code page (GBK on Chinese Windows), NOT UTF-8, so pass "
+        "`-Encoding UTF8` for a UTF-8 file and `-Encoding Default` for a "
+        "legacy GBK/ANSI file. The write/edit tools handle file encodings: new "
+        "files are UTF-8, a non-ASCII `.ps1/.psm1/.psd1` is saved with a UTF-8 "
+        "BOM (PS 5.1 needs it), a non-ASCII `.cmd/.bat` is saved with CRLF "
+        "line endings and a leading `@chcp 65001>nul`, and GBK/ANSI or UTF-16 "
+        "files are read decoded and written back in their original encoding. "
+        "Write files with the write tool, never `echo >` (its redirect writes "
+        "the console code page's bytes).";
 #elif MAYA_OS_APPLE
     constexpr const char* os_name  = "macOS (Darwin)";
     constexpr const char* shell    = "sh";
@@ -282,6 +298,28 @@ std::string compose(const Composition& c, const Inputs& in) {
             oss << mentions::render(parsed().xibe_identity, c.reach) << '\n'; break;
         case pf::Identity::Compact:
             oss << mentions::render(parsed().compact_identity, c.reach) << '\n'; break;
+        case pf::Identity::Freehand: {
+            std::string text{blocks::kFreehandIdentity};
+            const std::string path = in.context_path.empty()
+                                         ? std::string{".xibe/context.json"}
+                                         : in.context_path;
+            constexpr std::string_view marker = "{context_path}";
+            for (std::size_t pos = 0;
+                 (pos = text.find(marker, pos)) != std::string::npos;
+                 pos += path.size()) {
+                text.replace(pos, marker.size(), path);
+            }
+            oss << text << '\n';
+            // FreeHand has no sections, so AGENTS.md would otherwise never
+            // reach the model. The user's global guidance is the one block
+            // worth keeping: it carries the shared long-term memory library
+            // pointer and the hard constraints every session must follow.
+            if (!in.agents_md.global.empty())
+                oss << "\n<user-guidance>\n"
+                    << prefill::escape_closing_tags(in.agents_md.global)
+                    << "\n</user-guidance>\n";
+            break;
+        }
         case pf::Identity::None:    break;
         case pf::Identity::Custom:  oss << c.custom_identity << "\n\n"; break;
     }

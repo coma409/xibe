@@ -77,7 +77,7 @@ constexpr bool presets_are_plain() {
 }
 static_assert(presets_are_plain());
 
-static_assert(detect_profile(default_config()) == Profile::Xibe);
+static_assert(detect_profile(default_config()) == Profile::Freehand);
 
 // proof: exhaustive over the enumerators - names round-trip, which also makes
 // them injective; "custom" is not a preset name.
@@ -179,11 +179,11 @@ static_assert(!tuple_like<Config> && !tuple_like<ToolSelection> && !tuple_like<S
 
 // evidence: witnesses - any edit off a preset reports Custom.
 constexpr bool edits_report_custom() {
-    Config c = default_config();
+    Config c = apply_profile({}, Profile::Xibe);
     c.identity = Identity::Custom;
     if (detect_profile(c) != Profile::Custom) return false;
 
-    c = default_config();
+    c = apply_profile({}, Profile::Xibe);
     c.tools.set_tool("web_search", false);
     if (detect_profile(c) != Profile::Custom) return false;
     c.tools.set_tool("web_search", true);
